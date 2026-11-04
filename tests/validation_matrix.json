@@ -21,9 +21,10 @@
     {
       "id": "parser-and-receipt-contract",
       "level": "contract",
-      "command": ".venv\\Scripts\\python.exe -m unittest tests.test_parser_router tests.test_validation_matrix",
+      "command": ".venv\\Scripts\\python.exe -m unittest tests.rag.test_parser_router tests.integration.test_validation_matrix",
       "required": true,
-      "expected_exit_code": 0
+      "expected_exit_code": 0,
+      "notes": "2026-11-03 P0 证实原引用 tests.test_parser_router / tests.test_validation_matrix 因测试分层迁移（tests/rag/、tests/integration/）已不存在（ModuleNotFoundError），仅修正模块路径，断言与用例未改。证据：D:/AI_Output/底座升级证据/P0/baseline-report.md 第 2.3 节。"
     }
   ],
   "receipt_rules": {

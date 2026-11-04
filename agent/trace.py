@@ -27,6 +27,27 @@ _TRACE_LOCK = threading.Lock()
 _MAX_BYTES = 10 * 1024 * 1024
 _BACKUP_COUNT = 3
 
+# 记录格式版本：v2 起节点轨迹带 status（ok/error），用量记录带口径拆分字段。
+# 旧字段（node/session_id/turn_seq/ms/msgs/chars/diag、calls/in_prompt/...）含义不变。
+_RECORD_VERSION = 2
+
+# 观测写入失败计数（内存内）。日志目录不可写时 _append 会静默失败，此前无从知晓；
+# 这里只递增计数，绝不尝试把"写失败"再写进同一个故障日志，避免递归报错。
+_WRITE_FAILURES = 0
+_WRITE_FAILURES_LOCK = threading.Lock()
+
+
+def write_failures() -> int:
+    """返回本进程内轨迹/用量写入失败的累计次数（只读接口，线程安全）。"""
+    with _WRITE_FAILURES_LOCK:
+        return _WRITE_FAILURES
+
+
+def _bump_write_failures() -> None:
+    global _WRITE_FAILURES
+    with _WRITE_FAILURES_LOCK:
+        _WRITE_FAILURES += 1
+
 
 def _messages_of(state) -> list:
     """兼容 dict 与 MessagesState 对象两种状态形态。"""
@@ -108,7 +129,7 @@ def _rotate_if_needed() -> None:
 
 
 def _append(record: dict) -> None:
-    """追加一行 JSON 记录；任何 IO 异常静默吞掉。"""
+    """追加一行 JSON 记录；任何 IO 异常静默吞掉并递增内存失败计数。"""
     try:
         with _TRACE_LOCK:
             _FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -116,37 +137,66 @@ def _append(record: dict) -> None:
             with _FILE.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(record, ensure_ascii=False) + "\n")
     except Exception:
-        pass
+        _bump_write_failures()
+
+
+def _base_fields(state, name: str, start: float) -> dict:
+    """成功与异常结束记录共用的字段；任何异常都不外抛（观测绝不影响主链路）。"""
+    messages = _messages_of(state)
+    # 轮序号优先看节点自己产出的值：入口节点 condense_history 正是在本次
+    # 执行里把 turn_seq 自增的，只看输入 state 会把它的记录落到上一轮。
+    seq = _state_field(state, "turn_seq")
+    try:
+        turn_seq = int(seq or 0)
+    except (TypeError, ValueError):
+        turn_seq = 0
+    return {
+        "ts": datetime.now().isoformat(timespec="seconds"),
+        "node": name,
+        "session_id": str(_state_field(state, "session_id") or ""),
+        "turn_seq": turn_seq,
+        "ms": int((time.perf_counter() - start) * 1000),
+        "msgs": len(messages),
+        "chars": _chars_of(messages),
+        "v": _RECORD_VERSION,
+    }
 
 
 def trace_node(name: str):
-    """装饰一个图节点函数：执行后记录节点名、耗时、进入消息数与字符量估算。"""
+    """装饰一个图节点函数：执行结束后记录节点名、耗时、进入消息数与字符量估算。
+
+    v2 行为：成功记一条 ``status="ok"``（含 diag 白名单字段）；节点抛异常时
+    记一条 ``status="error"``（含 ``error_type``，不带异常消息正文），然后
+    **原样 re-raise**——不吞异常、不换 fallback、不重试节点。计时用
+    ``time.perf_counter``（单调时钟，不受系统对时影响）。
+    """
 
     def deco(fn):
         @wraps(fn)
         def wrapper(state, *args, **kwargs):
             start = time.perf_counter()
-            result = fn(state, *args, **kwargs)
             try:
-                messages = _messages_of(state)
-                # 轮序号优先看节点自己产出的值：入口节点 condense_history 正是在本次
-                # 执行里把 turn_seq 自增的，只看输入 state 会把它的记录落到上一轮。
-                seq = _state_field(state, "turn_seq")
-                if isinstance(result, dict) and result.get("turn_seq") is not None:
-                    seq = result.get("turn_seq")
+                result = fn(state, *args, **kwargs)
+            except BaseException as exc:
+                # 异常也必须有结束轨迹，否则"正常轨迹缺了一段"只能靠猜。
+                # error_type 只落异常类名；消息正文可能含用户内容，一律不落盘。
                 try:
-                    turn_seq = int(seq or 0)
-                except (TypeError, ValueError):
-                    turn_seq = 0
-                record = {
-                    "ts": datetime.now().isoformat(timespec="seconds"),
-                    "node": name,
-                    "session_id": str(_state_field(state, "session_id") or ""),
-                    "turn_seq": turn_seq,
-                    "ms": int((time.perf_counter() - start) * 1000),
-                    "msgs": len(messages),
-                    "chars": _chars_of(messages),
-                }
+                    record = _base_fields(state, name, start)
+                    record["status"] = "error"
+                    record["error_type"] = type(exc).__name__
+                    _append(record)
+                except Exception:
+                    pass
+                raise
+            try:
+                record = _base_fields(state, name, start)
+                # 节点自己产出的 turn_seq（如 condense_history 自增）优先于输入 state。
+                if isinstance(result, dict) and result.get("turn_seq") is not None:
+                    try:
+                        record["turn_seq"] = int(result.get("turn_seq"))
+                    except (TypeError, ValueError):
+                        pass
+                record["status"] = "ok"
                 diag = _diag_of(result)
                 if diag:
                     record["diag"] = diag
@@ -216,14 +266,31 @@ def _usage_from_message(message) -> dict:
 
 
 def new_turn_usage() -> dict:
-    """开始一轮时调用：返回一个可累加的用量桶。"""
-    return {"in_prompt": 0, "in_cached": 0, "in_cache_create": 0, "out": 0, "total": 0, "calls": 0}
+    """开始一轮时调用：返回一个可累加的用量桶。
+
+    口径字段（v2）：
+      - ``msgs_seen``：流入 add_turn_usage 的消息/块总数（含没有 usage 的块）
+      - ``calls``：抽到 usage 的消息/块数（**历史含义不变**，不是模型调用次数，
+        也不是逻辑请求数——一次请求可能产生多个块，重试失败的块没有 usage）
+      - 逻辑请求数与 SDK 尝试次数在本层拿不到，报告层一律标 unknown
+    """
+    return {
+        "in_prompt": 0,
+        "in_cached": 0,
+        "in_cache_create": 0,
+        "out": 0,
+        "total": 0,
+        "calls": 0,
+        "msgs_seen": 0,
+    }
 
 
 def add_turn_usage(bucket: dict, message) -> dict:
-    """把一条 LLM 消息的用量累加进桶；抽不到用量时只累加调用次数。"""
+    """把一条 LLM 消息的用量累加进桶；抽不到用量时只累计消息块数，不记 0 token。"""
     if bucket is None:
         return {}
+    # 每一条流入的消息都算"见过的块"，无论它带不带 usage——缺失率就是 1 - usage_blocks/msgs_seen。
+    bucket["msgs_seen"] = int(bucket.get("msgs_seen") or 0) + 1
     item = _usage_from_message(message)
     if not item:
         return {}
@@ -239,19 +306,32 @@ def record_turn_usage(
     node: str = "",
     turn_seq: int | None = None,
 ) -> None:
-    """把一轮的累计用量落一行 JSONL；桶为空或没有任何 LLM 调用时不写。
+    """把一轮的累计用量落一行 JSONL；完全没见过消息块时不写。
 
     ``turn_seq`` 与 ``agent_trace.jsonl`` 同源，用于把「这一轮花了多少 token」
     和「这一轮每个节点花了多少 ms」按轮对上。
+
+    整轮一个 usage 都没抓到（``usage_blocks == 0`` 但 ``msgs_seen > 0``）时**仍然落一条**，
+    并标 ``tokens_unknown: true``——让"没计量到"这件事本身可见，而不是整轮从统计里消失。
+    这种情况下 token 字段是占位 0，不代表真实消耗为 0，读方必须看 ``tokens_unknown``。
     """
     try:
-        if not bucket or not bucket.get("calls"):
+        msgs_seen = int(bucket.get("msgs_seen") or 0) if bucket else 0
+        usage_blocks = int(bucket.get("calls") or 0) if bucket else 0
+        if not msgs_seen and not usage_blocks:
             return
         record = {
             "ts": datetime.now().isoformat(timespec="seconds"),
             "session_id": str(session_id or ""),
             "node": str(node or ""),
-            "calls": int(bucket.get("calls") or 0),
+            "calls": usage_blocks,
+            "v": _RECORD_VERSION,
+            # 口径拆分（v2 新增）：calls 是"含 usage 的块数"，不是模型请求次数。
+            # msgs_seen 是见过的消息块总数；缺失的块没有 usage，token 消耗未知（不是 0）。
+            "usage_blocks": usage_blocks,
+            "msgs_seen": msgs_seen,
+            "usage_missing": max(msgs_seen - usage_blocks, 0),
+            "tokens_unknown": usage_blocks == 0,
         }
         if turn_seq is not None:
             try:
