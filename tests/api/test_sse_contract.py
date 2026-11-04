@@ -145,5 +145,104 @@ class StreamedTurnContractTest(unittest.TestCase):
             self.assertTrue(set(ev) <= KNOWN_FIELDS, ev)
 
 
+class FailoverBranchContractTest(unittest.TestCase):
+    """failover 分支（chat_route.run_agent）的线格式契约。
+
+    这条分支此前没有契约测试：provider 超时/连接类故障时，后端会切备用 provider
+    并把整轮重跑一次（派生 ``-fo`` thread_id）。它同时存在三条出口，事件序列不同，
+    必须分别钉死，否则"切换后静默失败"会被前端当成成功。
+    """
+
+    def _post_stream(self, sid: str, message: str) -> str:
+        with client.stream(
+            "POST", "/api/chat", data={"session_id": sid, "message": message}
+        ) as resp:
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn("text/event-stream", resp.headers["content-type"])
+            return "".join(chunk for chunk in resp.iter_text())
+
+    def test_provider_failure_switches_model_once_then_finishes(self):
+        """出口 1：可切换 + 重跑成功 -> 恰好一个 switching_model，然后正常收尾。"""
+        sid = _unique_sid()
+        attempts = {"n": 0}
+
+        def flaky_stream_agent(human_message, session_id, *args, **kwargs):
+            attempts["n"] += 1
+            if attempts["n"] == 1:
+                raise TimeoutError("upstream timed out")
+            yield ("token", "备用 provider 已接管")
+
+        with patch.object(chat_route, "stream_agent", flaky_stream_agent), patch.object(
+            chat_route, "failover_llms", lambda: True
+        ):
+            events = _parse_sse(self._post_stream(sid, "推荐个菜"))
+
+        self.assertEqual(attempts["n"], 2, "应重跑恰好一次")
+        stages = [ev["stage"] for ev in events if "stage" in ev]
+        self.assertEqual(stages.count("switching_model"), 1, stages)
+        self.assertNotIn("error", [key for ev in events for key in ev])
+
+        streamed = "".join(ev["token"] for ev in events if "token" in ev)
+        self.assertIn("接管", streamed)
+
+        finishes = [ev for ev in events if "finish" in ev]
+        self.assertEqual(len(finishes), 1)
+        self.assertEqual(events[-1], finishes[0])
+        for ev in events:
+            self.assertTrue(set(ev) <= KNOWN_FIELDS, ev)
+
+    def test_provider_failure_without_fallback_ends_with_error(self):
+        """出口 2：不可切换 -> 只发 error，不发 switching_model，也不发 finish。"""
+        sid = _unique_sid()
+
+        def always_timeout(human_message, session_id, *args, **kwargs):
+            raise TimeoutError("upstream timed out")
+            yield  # pragma: no cover  让函数保持生成器语义
+
+        with patch.object(chat_route, "stream_agent", always_timeout), patch.object(
+            chat_route, "failover_llms", lambda: None
+        ):
+            events = _parse_sse(self._post_stream(sid, "推荐个菜"))
+
+        stages = [ev["stage"] for ev in events if "stage" in ev]
+        self.assertNotIn("switching_model", stages)
+        errors = [i for i, ev in enumerate(events) if "error" in ev]
+        self.assertEqual(len(errors), 1)
+        self.assertEqual(errors[0], len(events) - 1)
+        self.assertNotIn("finish", events[-1])
+        for ev in events:
+            self.assertTrue(set(ev) <= KNOWN_FIELDS, ev)
+
+    def test_failover_retry_failure_ends_with_error_not_finish(self):
+        """出口 3：切换成功但重跑也失败 -> 发第二个 error，仍不得发 finish。
+
+        这是最容易误判的一条：切过一次之后若不再判失败，前端会把半截回答当完成。
+        """
+        sid = _unique_sid()
+        attempts = {"n": 0}
+
+        def fail_then_die(human_message, session_id, *args, **kwargs):
+            attempts["n"] += 1
+            if attempts["n"] == 1:
+                raise TimeoutError("upstream timed out")
+            raise RuntimeError("fallback-provider-dead")
+            yield  # pragma: no cover
+
+        with patch.object(chat_route, "stream_agent", fail_then_die), patch.object(
+            chat_route, "failover_llms", lambda: True
+        ):
+            events = _parse_sse(self._post_stream(sid, "推荐个菜"))
+
+        self.assertEqual(attempts["n"], 2)
+        stages = [ev["stage"] for ev in events if "stage" in ev]
+        self.assertEqual(stages.count("switching_model"), 1)
+
+        errors = [i for i, ev in enumerate(events) if "error" in ev]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("fallback-provider-dead", events[errors[0]]["error"])
+        self.assertEqual(errors[0], len(events) - 1)
+        self.assertNotIn("finish", events[-1])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
