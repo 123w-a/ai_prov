@@ -3,8 +3,14 @@
 #
 # 背景（P4 口径核对）：usage.jsonl 的 calls 字段是"抽到 usage 的消息块数"，
 # 不是模型请求次数，更不是逻辑请求数——一次请求会流过多个流式块，重试失败的
-# 块通常没有 usage。v2 记录（v>=2）额外带 usage_blocks / msgs_seen / usage_missing，
-# 可以算出缺失率；v1 记录没有这些字段，缺失率对它们是 unknown，不冒充 0。
+# 块通常没有 usage。v2 记录（v>=2）额外带 usage_blocks / msgs_seen / usage_missing。
+#
+# 实测口径警告（2026-11-04，一次真实对话）：
+#   单轮 msgs_seen=1575、usage_blocks=3 → 若把 msgs_seen 当分母，会得出
+#   "缺失率 99.8%"，但那 1572 个"缺 usage 的块"绝大多数是 token 分片，
+#   本来就只在该轮最后一次聚合时给 usage，不代表调用丢失。
+#   因此本报告把它写成"无 usage 的流式块占比"，并另给"平均每轮含 usage 块数"，
+#   后者才是接近"这轮做了几次模型调用"的可读指标。
 #
 # 用法：
 #   .venv\Scripts\python.exe scripts\report_runtime_usage.py
@@ -29,8 +35,10 @@ from infrastructure.paths import LOG_DIR  # noqa: E402
 METRIC_DEFINITION = (
     "calls = 含 usage 的消息块数（历史字段，含义未变）；"
     "usage_blocks = 同 calls（v2 显式化）；"
-    "msgs_seen = 流入计量的消息块总数；"
-    "usage_missing = msgs_seen - usage_blocks，这些块的 token 消耗未知（不是 0）；"
+    "msgs_seen = 流入计量的流式块总数（含 token 分片，不是模型调用次数）；"
+    "usage_missing = msgs_seen - usage_blocks；这些块没带 usage，只说明该块未给用量，"
+    "不等于调用丢失——流式端点通常只在最后一个聚合块给 usage；"
+    "每轮含 usage 块数 ≈ 该轮实际产生用量的调用批次，是可读的调用量近似值；"
     "tokens_unknown = true 表示该轮一个 usage 都没抓到，记录里的 token 字段是占位 0，"
     "不得计入真实消耗（v2 起整轮未计量的轮次也会落一条，不再消失）；"
     "in_prompt/in_cached/in_cache_create/out/total 为流式块逐块累加——"
@@ -102,11 +110,16 @@ def main() -> int:
           f"{'，其 token 未知、不按 0 统计' if unknown_rows else ''}")
     print(f"v2 记录: {len(v2)} 条；v1 及更早: {len(v1)} 条")
     if v2:
-        print(f"v2 内 msgs_seen 合计: {v2_msgs}；usage_missing 合计: {v2_missing}")
+        print(f"v2 内流式块合计（msgs_seen）: {v2_msgs}；其中无 usage 的块: {v2_missing}")
         if miss_ratio is not None:
-            print(f"usage 缺失率（块级，v2 记录内）: {miss_ratio:.1%}")
+            print(
+                f"无 usage 的流式块占比（块级，v2 记录内）: {miss_ratio:.1%}"
+                "（多为 token 分片，不代表调用丢失）"
+            )
+        avg_blocks = sum(int(r.get("usage_blocks") or 0) for r in v2) / len(v2)
+        print(f"平均每轮含 usage 块数（≈每轮产生用量的调用批次）: {avg_blocks:.2f}")
     else:
-        print("usage 缺失率: unknown（全部记录无 msgs_seen 字段）")
+        print("无 usage 块占比: unknown（全部记录无 msgs_seen 字段）")
     print(f"涉及 session 数: {len(sessions)}")
     print()
     print("口径: " + METRIC_DEFINITION)

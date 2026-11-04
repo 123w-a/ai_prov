@@ -426,7 +426,11 @@ class UsageCaliberTest(unittest.TestCase):
         self.assertIn("已知 token 合计", proc.stdout)
         self.assertIn("unknown", proc.stdout)      # v1 缺失率如实标 unknown
         self.assertIn("留空", proc.stdout)          # 金额不编造
-        self.assertIn("usage 缺失率", proc.stdout)
+        # 2026-11-04 口径措辞更正：把误导性的"缺失率"改成"无 usage 的流式块占比"，
+        # 并新增"平均每轮含 usage 块数"。断言随之更新；旧误导说法不得再出现。
+        self.assertIn("无 usage 的流式块占比", proc.stdout)
+        self.assertIn("平均每轮含 usage 块数", proc.stdout)
+        self.assertNotIn("usage 缺失率", proc.stdout)
 
 
 if __name__ == "__main__":
