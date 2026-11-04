@@ -28,7 +28,6 @@ SESSIONS_DIR = PROJECT_ROOT / "sessions"
 # Agent 断点库（LangGraph SqliteSaver）。放在 resources/ 下，与业务数据分开；
 # 由 storage/checkpoints.py 统一做删除与孤儿清理。
 RESOURCES_DIR = PROJECT_ROOT / "resources"
-CHECKPOINT_DB = RESOURCES_DIR / "checkpoint.db"
 
 APP_SLUG = "XiaoShanGuanJia"
 
@@ -123,3 +122,25 @@ def _is_writable(directory: Path) -> bool:
 
 
 LOG_DIR = _resolve_log_dir()
+
+
+def _resolve_checkpoint_db() -> Path:
+    """Agent 断点库路径：``CHEF_CHECKPOINT_DB`` > ``resources/checkpoint.db``。
+
+    这个覆盖口子主要给测试用：``agent.graph`` 在**模块导入时**就建连接并执行
+    ``SqliteSaver.setup()``（会建表写盘），测试期的"导入后改常量"钩子来不及生效，
+    于是每个测试进程都会打开真实的 ``resources/checkpoint.db``。
+    2026-11-04 实测：单独跑 SSE 契约用例时唯一一条 sqlite 连接就指向
+    ``<项目>/resources/checkpoint.db``，且连接从不关闭，退出时报
+    ``ResourceWarning: unclosed database``。
+
+    默认值不变（不设环境变量时仍是 ``resources/checkpoint.db``），
+    只有显式设置环境变量（测试进程）才改落点。
+    """
+    override = (os.getenv("CHEF_CHECKPOINT_DB") or "").strip()
+    if override:
+        return Path(override).expanduser()
+    return RESOURCES_DIR / "checkpoint.db"
+
+
+CHECKPOINT_DB = _resolve_checkpoint_db()

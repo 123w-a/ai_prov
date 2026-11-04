@@ -5,6 +5,7 @@
 验证的「按 thread_id 增删」语义，也不依赖 Checkpoint 的完整结构。
 """
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -183,6 +184,50 @@ class DeleteSessionPurgeTest(unittest.TestCase):
             sessions_store.delete_session(sid)
 
         self.assertFalse((Path(sessions_store.SESSIONS_DIR) / f"{sid}.json").exists())
+
+
+class CheckpointDbPathTest(unittest.TestCase):
+    """断点库落点：测试进程不得打开真实的 resources/checkpoint.db。
+
+    背景（2026-11-04 实测）：``agent.graph`` 在模块导入时就
+    ``sqlite3.connect(CHECKPOINT_DB)`` 并 ``SqliteSaver.setup()``，而测试期的路径
+    重定向钩子是"导入后改常量"，拦不住这条导入期连接。若不覆盖落点，每个测试进程
+    都会去开真实断点库，并在退出时报 ``ResourceWarning: unclosed database``。
+    """
+
+    def test_env_override_selects_custom_db(self):
+        from infrastructure import paths
+
+        with patch.dict(os.environ, {"CHEF_CHECKPOINT_DB": r"D:\tmp\custom-ckpt.db"}):
+            self.assertEqual(
+                paths._resolve_checkpoint_db(), Path(r"D:\tmp\custom-ckpt.db")
+            )
+
+    def test_default_stays_project_resources(self):
+        from infrastructure import paths
+
+        with patch.dict(os.environ, {"CHEF_CHECKPOINT_DB": ""}):
+            self.assertEqual(
+                paths._resolve_checkpoint_db(), paths.RESOURCES_DIR / "checkpoint.db"
+            )
+
+    def test_test_process_does_not_use_real_checkpoint_db(self):
+        from infrastructure import paths
+
+        if not os.environ.get("CHEF_CHECKPOINT_DB"):
+            self.skipTest("未从 tests 包入口运行，进程级隔离不生效，此断言无意义")
+        real = (paths.RESOURCES_DIR / "checkpoint.db").resolve()
+        self.assertNotEqual(
+            Path(paths.CHECKPOINT_DB).resolve(), real,
+            "测试进程正在使用真实断点库，隔离失效",
+        )
+
+    def test_agent_graph_connection_uses_same_db(self):
+        from agent import graph
+        from infrastructure import paths
+
+        row = graph.connection.execute("PRAGMA database_list").fetchone()
+        self.assertEqual(Path(row[2]).resolve(), Path(paths.CHECKPOINT_DB).resolve())
 
 
 if __name__ == "__main__":

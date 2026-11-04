@@ -10,6 +10,7 @@ import openai#捕获上游 LLM 偶发 5xx/超时异常做重试
 import threading#failover 并发锁
 import time#重试间隔用
 import sqlite3#持久化短期记忆（断点续跑、循环状态保存）
+import atexit#进程退出时关闭断点连接，避免 ResourceWarning 与未刷盘的 WAL
 from infrastructure.paths import CHECKPOINT_DB, DATA_DIR
 from infrastructure.model_name import (
     extract_message_text,
@@ -570,6 +571,22 @@ connection = sqlite3.connect(
 
 checkpointer = SqliteSaver(connection)
 checkpointer.setup()
+
+
+def _close_checkpointer() -> None:
+    """进程退出时显式关闭断点连接。
+
+    2026-11-04 实测：这是模块级长连接，解释器退出时被回收会报
+    ``ResourceWarning: unclosed database``（单跑用例时最容易看到）。显式关闭既消掉
+    告警，也让 SQLite 把 WAL 正常刷盘；关闭失败一律吞掉，不影响退出码。
+    """
+    try:
+        connection.close()
+    except Exception:
+        pass
+
+
+atexit.register(_close_checkpointer)
 
 # --------------------------------------------------------------------------- #
 #  3. 长对话压缩节点（替代原 SummarizationMiddleware）：LLM 推理前触发

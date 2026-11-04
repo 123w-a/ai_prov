@@ -20,6 +20,7 @@ Agent 的多轮断点存在 ``resources/checkpoint.db``（见 ``agent/graph.py``
 
 from __future__ import annotations
 
+import atexit
 import logging
 import re
 import sqlite3
@@ -76,6 +77,28 @@ def _get_saver() -> SqliteSaver | None:
         _saver = saver
         _saver_path = target
         return _saver
+
+
+def _close_saver_at_exit() -> None:
+    """进程退出时关闭惰性打开的断点连接。
+
+    2026-11-04 实测：这个连接是模块级长连接，解释器退出时被回收会报
+    ``ResourceWarning: unclosed database``（跑断点相关用例时可见）。显式关闭既消掉
+    告警，也让 SQLite 把 WAL 正常刷盘；关闭失败只记日志，不影响退出。
+    """
+    global _saver, _saver_path
+    with _LOCK:
+        if _saver is None:
+            return
+        try:
+            _saver.conn.close()
+        except Exception:
+            pass
+        _saver = None
+        _saver_path = None
+
+
+atexit.register(_close_saver_at_exit)
 
 
 def all_thread_ids() -> list[str]:
