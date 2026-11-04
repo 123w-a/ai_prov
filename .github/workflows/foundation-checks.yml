@@ -1,0 +1,73 @@
+name: foundation-checks
+
+# 底座升级的确定性检查：不调用真实模型、不需要真实索引或密钥。
+# 真实链路（RUN_E2E=1 / RUN_LIVE_API_SMOKE=1）不放这里，避免占额度且结果不稳定。
+
+on:
+  push:
+    branches: [main, "codex/**", "upgrade/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: foundation-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: backend unittest (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      # 从锁文件安装，避免 CI 随机解析出新版本导致结果漂移。
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      # run_all.py 会把 CHEF_LOG_DIR 指到工作区 .tmp-logs，测试内部另有
+      # _runtime_isolation 把会话/画像/checkpoint 重定向到临时目录。
+      - name: Run backend tests
+        run: uv run python tests/run_all.py
+
+  frontend:
+    name: frontend lint + build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend/web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/web/package-lock.json
+
+      # 用锁文件安装，不在 CI 里修改依赖版本。
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      # build 内含 tsc --noEmit（类型检查）+ vite build。
+      - name: Build
+        run: npm run build
+
+  # 说明（首跑前必读）：
+  # 1. 本工作流尚未在 GitHub 上实际执行过（本地未推送），首跑可能因 Linux 路径或
+  #    依赖差异失败；失败时按日志调整，不要用 continue-on-error 掩盖。
+  # 2. 需要真实模型、真实索引的检查不在此处；对应脚本见
+  #    benchmarks/run_baseline.py --offline（可离线跑）与手册第 4/5 节。
+  # 3. 后端库如用到 Windows 专属行为，应在 issue 里记录并单独开 Windows runner。
