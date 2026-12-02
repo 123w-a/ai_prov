@@ -61,6 +61,11 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # node --test 直接跑 src/next/data/ 下 11 个 *.test.ts
+      # （node 22.18+ 默认启用 type stripping，glob 由 node 自身展开，跨平台）。
+      - name: Unit tests
+        run: npm test
+
       # build 内含 tsc --noEmit（类型检查）+ vite build。
       - name: Build
         run: npm run build
