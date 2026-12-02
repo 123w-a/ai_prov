@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -21,6 +22,8 @@ from storage.meal_attribution import (
     members_of,
 )
 from storage.utils import atomic_write_json
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 _MEALS = MEALS_PATH
@@ -1192,7 +1195,9 @@ def weekly_summary(refresh: bool = False):
         response = llm.invoke(_SUMMARY_PROMPT.format(evidence=chr(10).join(lines)))
         summary = extract_message_text(response, allow_reasoning_fallback=True)
     except Exception as exc:
-        return {"ai_summary": None, "reason": f"llm_failed: {exc}"[:160]}
+        # 2026-12-02 脱敏：异常原文可能含上游 endpoint/账号信息，只进日志；对外 reason 用固定文案。
+        logger.exception("[reports] weekly summary llm failed")
+        return {"ai_summary": None, "reason": "llm_failed（详情见服务端日志）"}
     if not summary:
         return {"ai_summary": None, "reason": "empty"}
     try:

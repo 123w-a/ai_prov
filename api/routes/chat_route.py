@@ -123,11 +123,16 @@ def _release_agent_slot() -> None:
         logger.debug("[semaphore] agent slot already released", exc_info=True)
 
 
+def _sse_event(event: dict) -> str:
+    """SSE 统一拼帧：`data: <json>\\n\\n`。事件键与前端 client.ts 的分发器一一对应。"""
+    return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+
 def _notice_stream(text: str, session_id: str):
     """用 SSE 回一条可直接读的提示，避免前端只能弹一个看不懂的报错。"""
     def generator():
-        yield f"data: {json.dumps({'token': text}, ensure_ascii=False)}\n\n"
-        yield f"data: {json.dumps({'finish': True, 'session_id': session_id, 'record_id': None}, ensure_ascii=False)}\n\n"
+        yield _sse_event({'token': text})
+        yield _sse_event({'finish': True, 'session_id': session_id, 'record_id': None})
     return StreamingResponse(generator(), media_type="text/event-stream")
 
 
@@ -1381,8 +1386,8 @@ async def chat(
             except Exception:
                 logger.debug("[home-service] answer update failed", exc_info=True)
             try:
-                yield f"data: {json.dumps({'token': answer}, ensure_ascii=False)}\n\n"
-                yield f"data: {json.dumps({'finish': True, 'session_id': session_id, 'record_id': pending_rec_id}, ensure_ascii=False)}\n\n"
+                yield _sse_event({'token': answer})
+                yield _sse_event({'finish': True, 'session_id': session_id, 'record_id': pending_rec_id})
             finally:
                 _clear_image_cancel(session_id, turn_id)
                 _forget_turn_record(session_id, turn_id)
@@ -1441,7 +1446,7 @@ async def chat(
         try:
             answer_obj = reused_confirmation or {}
             final_answer = json.dumps(answer_obj, ensure_ascii=False)
-            yield f"data: {json.dumps({'answer': answer_obj}, ensure_ascii=False)}\n\n"
+            yield _sse_event({'answer': answer_obj})
         finally:
             try:
                 if pending_rec_id is not None:
@@ -1458,7 +1463,7 @@ async def chat(
             _clear_image_cancel(session_id, turn_id)
             _forget_turn_record(session_id, turn_id)
             _end_turn(session_id)
-            yield f"data: {json.dumps({'finish': True, 'session_id': session_id, 'record_id': pending_rec_id}, ensure_ascii=False)}\n\n"
+            yield _sse_event({'finish': True, 'session_id': session_id, 'record_id': pending_rec_id})
 
     def standalone_image_generator():
         final_answer = ""
@@ -1496,23 +1501,23 @@ async def chat(
                 if not dish_hint and target_record_id is None:
                     text = _missing_recent_image_text()
                     final_answer = text
-                    yield f"data: {json.dumps({'token': text}, ensure_ascii=False)}\n\n"
+                    yield _sse_event({'token': text})
                     return
                 if not dish_hint:
                     dish_hint = "这道菜"
                 if target_record_id is not None:
                     text = f"我知道你想给「{dish_hint}」换图，但这张菜谱卡片还没匹配上。请等回答保存完成后再试一次。"
                     final_answer = text
-                    yield f"data: {json.dumps({'token': text}, ensure_ascii=False)}\n\n"
+                    yield _sse_event({'token': text})
                     return
                 # ① 没锁定菜品就先追问是哪一道：既不把「补张图」这类动作词当菜名去搜图，
                 # 也不凭空新造一张卡片（方案A：不新增消息）。
                 if not _names_dish_for_image(message):
                     text = _ask_which_dish_image_text()
                     final_answer = text
-                    yield f"data: {json.dumps({'token': text}, ensure_ascii=False)}\n\n"
+                    yield _sse_event({'token': text})
                     return
-                yield f"data: {json.dumps({'stage': 'generating_image'}, ensure_ascii=False)}\n\n"
+                yield _sse_event({'stage': 'generating_image'})
                 try:
                     image_url, source = _find_recipe_image_cached(
                         dish_hint, allow_ai_fallback=True, refresh=is_revision
@@ -1529,7 +1534,7 @@ async def chat(
                     note = "AI 生成示意图（非真实成品照，仅供样式参考）" if image_ai else ""
                     answer_obj = _standalone_image_answer(dish_hint, image_url, image_ai, note)
                     final_answer = json.dumps(answer_obj, ensure_ascii=False)
-                    yield f"data: {json.dumps({'answer': answer_obj}, ensure_ascii=False)}\n\n"
+                    yield _sse_event({'answer': answer_obj})
                     try:
                         if pending_rec_id is not None:
                             _update_answer(session_id, pending_rec_id, final_answer, save_img_name, save_img_type, save_img_url)
@@ -1540,7 +1545,7 @@ async def chat(
                 note = "暂无成品图，文字做法完整可照做"
                 answer_obj = _standalone_image_answer(dish_hint, None, False, note)
                 final_answer = json.dumps(answer_obj, ensure_ascii=False)
-                yield f"data: {json.dumps({'answer': answer_obj}, ensure_ascii=False)}\n\n"
+                yield _sse_event({'answer': answer_obj})
                 return
 
             dish_name = target["dish_name"]
@@ -1574,15 +1579,15 @@ async def chat(
                         or ((target.get("answer") or {}).get("image_note") if recipe_index == 0 else "")
                         or ("AI 生成示意图（非真实成品照，仅供样式参考）" if image_ai else "")
                     )
-                    yield f"data: {json.dumps({'image': {'record_id': target['record_id'], 'turn_id': turn_id, 'index': recipe_index, 'url': existing_image_url, 'ai_generated': image_ai, 'note': note}}, ensure_ascii=False)}\n\n"
+                    yield _sse_event({'image': {'record_id': target['record_id'], 'turn_id': turn_id, 'index': recipe_index, 'url': existing_image_url, 'ai_generated': image_ai, 'note': note}})
                 final_answer = f"「{dish_name}」上一轮已经有配图了，就在上面那张卡片里。"
-                yield f"data: {json.dumps({'token': final_answer}, ensure_ascii=False)}\n\n"
+                yield _sse_event({'token': final_answer})
                 return
             if _is_image_cancelled(session_id, turn_id):
                 final_answer = "已取消配图决策"
-                yield f"data: {json.dumps({'token': final_answer}, ensure_ascii=False)}\n\n"
+                yield _sse_event({'token': final_answer})
                 return
-            yield f"data: {json.dumps({'stage': 'generating_image'}, ensure_ascii=False)}\n\n"
+            yield _sse_event({'stage': 'generating_image'})
             try:
                 image_url, source = _find_recipe_image_cached(
                     dish_name, allow_ai_fallback=True, refresh=is_revision
@@ -1605,7 +1610,7 @@ async def chat(
                 )
                 # note 一并下发：前端把图贴回卡片时要连图注一起写。按前端自己的规则
                 # 重推会与落库的这条记录漂移（真图为空串、AI 图为那句固定说明）。
-                yield f"data: {json.dumps({'image': {'record_id': target['record_id'], 'turn_id': turn_id, 'index': target['recipe_index'], 'url': image_url, 'ai_generated': image_ai, 'note': note}}, ensure_ascii=False)}\n\n"
+                yield _sse_event({'image': {'record_id': target['record_id'], 'turn_id': turn_id, 'index': target['recipe_index'], 'url': image_url, 'ai_generated': image_ai, 'note': note}})
                 # 方案A·就地补图：图通过 image 事件贴回原来那张卡片，这里只回一句确认话。
                 # 以前同时再推一份 answer（新卡片）会把同一道菜变成两条，前端「补图 + 新卡片 + 回填上一轮」叠在一起。
                 final_answer = (
@@ -1613,15 +1618,18 @@ async def chat(
                     if is_revision
                     else f"已为「{dish_name}」补上配图，就在上面那张卡片里。"
                 )
-                yield f"data: {json.dumps({'token': final_answer}, ensure_ascii=False)}\n\n"
+                yield _sse_event({'token': final_answer})
             else:
                 # 没有可靠图时如实说，并推 image_failed 让原卡片进入明确失败态——
                 # 不新增卡片，避免用一张空新卡冒充「补好了」。
                 final_answer = f"暂时没能为「{dish_name}」生成可靠配图，原卡片的文字做法完整可照做。"
-                yield f"data: {json.dumps({'token': final_answer}, ensure_ascii=False)}\n\n"
-                yield f"data: {json.dumps({'image_failed': {'record_id': target['record_id'], 'turn_id': turn_id, 'indexes': [target['recipe_index']]}}, ensure_ascii=False)}\n\n"
+                yield _sse_event({'token': final_answer})
+                yield _sse_event({'image_failed': {'record_id': target['record_id'], 'turn_id': turn_id, 'indexes': [target['recipe_index']]}})
         except Exception as exc:
-            yield f"data: {json.dumps({'error': str(exc)}, ensure_ascii=False)}\n\n"
+            # 2026-12-02 脱敏：异常原文可能含上游 endpoint/账号信息，只进日志；
+            # 对外帧统一为中文提示（前端 onError 展示该文本，契约不变）。
+            logger.exception("[standalone-image] turn failed")
+            yield _sse_event({'error': '配图请求处理失败，请稍后重试'})
             return
         finally:
             try:
@@ -1632,7 +1640,7 @@ async def chat(
             _clear_image_cancel(session_id, turn_id)
             _forget_turn_record(session_id, turn_id)
             _end_turn(session_id)
-            yield f"data: {json.dumps({'finish': True, 'session_id': session_id, 'record_id': pending_rec_id}, ensure_ascii=False)}\n\n"
+            yield _sse_event({'finish': True, 'session_id': session_id, 'record_id': pending_rec_id})
 
     def event_generator():
         full_parts = []     # 正文 token 碎片（兜底落库用）
@@ -1938,16 +1946,16 @@ async def chat(
 
         # 全局 Agent 背压：槽位满就立刻如实拒绝，不排队——排队会一直占着 HTTP 连接和心跳。
         if not _acquire_agent_slot():
-            yield f"data: {json.dumps({'token': '当前同时在处理的需求有点多，请等十几秒再发一次。'}, ensure_ascii=False)}\n\n"
-            yield f"data: {json.dumps({'finish': True, 'session_id': session_id, 'record_id': pending_rec_id}, ensure_ascii=False)}\n\n"
+            yield _sse_event({'token': '当前同时在处理的需求有点多，请等十几秒再发一次。'})
+            yield _sse_event({'finish': True, 'session_id': session_id, 'record_id': pending_rec_id})
             _end_turn(session_id)
             return
 
         # Agent 内部可能在联网搜索、图片下载或结构化模型调用中等待较久。
         # 放到后台线程后，主生成器可以每隔几秒发送心跳，避免前端误判为断线。
         threading.Thread(target=run_agent, daemon=True).start()
-        yield f"data: {json.dumps({'status': 'working'}, ensure_ascii=False)}\n\n"
-        yield f"data: {json.dumps({'stage': 'initializing'}, ensure_ascii=False)}\n\n"
+        yield _sse_event({'status': 'working'})
+        yield _sse_event({'stage': 'initializing'})
 
         started = time.time()
         image_wait_deadline = None
@@ -1972,14 +1980,14 @@ async def chat(
                                         answer_dict["image_note"] = r["image_note"]
                                 final_answer = json.dumps(answer_dict, ensure_ascii=False)
                             if failed_indexes:
-                                yield f"data: {json.dumps({'image_failed': {'record_id': pending_rec_id, 'turn_id': turn_id, 'indexes': failed_indexes}}, ensure_ascii=False)}\n\n"
+                                yield _sse_event({'image_failed': {'record_id': pending_rec_id, 'turn_id': turn_id, 'indexes': failed_indexes}})
                         break
                     poll_timeout = min(poll_timeout, max(0.05, remaining))
                 try:
                     event_type, event = events.get(timeout=poll_timeout)
                 except queue.Empty:
                     elapsed = int(time.time() - started)
-                    yield f"data: {json.dumps({'heartbeat': {'elapsed': elapsed}}, ensure_ascii=False)}\n\n"
+                    yield _sse_event({'heartbeat': {'elapsed': elapsed}})
                     continue
 
                 if event_type == "error":
@@ -2007,16 +2015,16 @@ async def chat(
                     if not isinstance(payload, str) or _looks_like_control_json(payload):
                         continue
                     _accumulate_streamed_text(full_parts, kind, payload)
-                    yield f"data: {json.dumps({'token': payload}, ensure_ascii=False)}\n\n"
+                    yield _sse_event({'token': payload})
                 elif kind == "reset":
                     # 护栏打回重生成：上一版正文已经流式推给前端了，服务端和前端必须
                     # 一起丢弃。只清前端不清这里，_prefer_streamed_opening 仍会把
                     # 两版拼接后的文本写进 opening 落库；只清这里不清前端，用户
                     # 眼前的气泡也还是两遍。
                     _accumulate_streamed_text(full_parts, kind, payload)
-                    yield f"data: {json.dumps({'reset': True}, ensure_ascii=False)}\n\n"
+                    yield _sse_event({'reset': True})
                 elif kind == "stage":
-                    yield f"data: {json.dumps({'stage': payload}, ensure_ascii=False)}\n\n"
+                    yield _sse_event({'stage': payload})
                 elif kind == "answer":
                     try:
                         # _stream_agent 已将结构化消息解析成 dict；兼容旧调用方
@@ -2104,8 +2112,8 @@ async def chat(
                         # 用户先看到有图的卡片，前端 +1.8s/+6s 同步后图片又消失。
                         final_answer = json.dumps(answer_dict, ensure_ascii=False)
                     # 先通知前端"正文说完了，正在整理卡片"，再推整包 JSON
-                    yield f"data: {json.dumps({'structuring': True}, ensure_ascii=False)}\n\n"
-                    yield f"data: {json.dumps({'answer': answer_dict}, ensure_ascii=False)}\n\n"
+                    yield _sse_event({'structuring': True})
+                    yield _sse_event({'answer': answer_dict})
                     # 严格保证卡片先出、图片后补：必须等 answer 已经写入 SSE 后
                     # 才启动补图线程，避免图片线程抢跑导致前端看起来“结构化和图片同出”。
                     if answer_dict.get("image_requested") and not _is_image_cancelled(session_id, turn_id) and any(not r.get("image_url") for r in (answer_dict.get("recipes") or [])):
@@ -2114,12 +2122,12 @@ async def chat(
                 elif kind == "image":
                     if _is_image_cancelled(session_id, turn_id):
                         continue
-                    yield f"data: {json.dumps({'image': payload}, ensure_ascii=False)}\n\n"
+                    yield _sse_event({'image': payload})
                 elif kind == "image_failed":
                     if _is_image_cancelled(session_id, turn_id):
                         continue
                     image_failed_sent = True
-                    yield f"data: {json.dumps({'image_failed': payload}, ensure_ascii=False)}\n\n"
+                    yield _sse_event({'image_failed': payload})
 
             # 正常路径落库（幂等；finally 亦兜底）
             _persist_once()
@@ -2127,8 +2135,11 @@ async def chat(
         except Exception as exc:
             # 记下来给落库分支判定"失败轮不留痕"。只记异常、不改异常本身的处理：
             # 前端仍要收到这条 error 帧（它据此显示中文失败说明与「再试一次」）。
+            # 2026-12-02 脱敏：异常原文可能含上游 endpoint/账号信息，只进日志；
+            # 对外帧统一为中文提示（前端 onError 展示该文本，契约不变）。
             failure[0] = exc
-            yield f"data: {json.dumps({'error': str(exc)}, ensure_ascii=False)}\n\n"
+            logger.exception("[chat] turn failed")
+            yield _sse_event({'error': '本轮处理出现异常，请稍后重试'})
             return
         finally:
             # 无论正常完成、后端异常还是客户端断开（GeneratorExit），都兜底落库一次
@@ -2139,7 +2150,7 @@ async def chat(
             _end_turn(session_id)
 
         # 整轮正常结束（持久化已由 finally 完成，此处幂等）
-        yield f"data: {json.dumps({'finish': True, 'session_id': session_id, 'record_id': pending_rec_id}, ensure_ascii=False)}\n\n"
+        yield _sse_event({'finish': True, 'session_id': session_id, 'record_id': pending_rec_id})
 
     return StreamingResponse(
         reused_confirmation_generator()
