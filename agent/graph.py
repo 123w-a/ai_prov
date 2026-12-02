@@ -2769,12 +2769,21 @@ def run_tools_node(state: "ChefState"):
     pending = _latest_tool_call_count(messages)
     allowed = max(1, min(pending, _remaining_tool_slots(state))) if pending else 1
     patches, exec_messages = _trim_last_tool_calls(messages, allowed)
+    # 观测（2026-12-02）：工具执行是真实链路里最大的时间黑洞（联网检索/KB 查询），
+    # 整批耗时与各工具产出大小直接决定轮次时长，先收口到日志再谈优化。
+    batch_started = time.monotonic()
     result = tool_executor.invoke({**state, "messages": exec_messages})
+    batch_elapsed = time.monotonic() - batch_started
     # 以「真正交给执行器的消息」为准记账，截断兜底未生效时也不会记错
     executed = max(_latest_tool_call_count(exec_messages), 1)
     tool_messages = list((result or {}).get("messages") or [])
     # 结果体积可观测：省 token 的真杠杆在这里，不打印就看不见收益（异常静默，不阻塞主链路）
     try:
+        logger.info(
+            "[agent-metrics] tools_executed=%s batch_elapsed=%.1fs names=%s",
+            executed, batch_elapsed,
+            [getattr(m, "name", "?") for m in tool_messages if isinstance(m, ToolMessage)],
+        )
         report = _tool_result_budget_report(tool_messages)
         if report["tools"]:
             logger.info(
