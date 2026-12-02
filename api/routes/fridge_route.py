@@ -2,6 +2,7 @@
 """T2 fridge inventory API: persist a simple ingredient list."""
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import datetime
 from pathlib import Path
@@ -74,8 +75,9 @@ async def vision_fridge(image: UploadFile = File(...)):
     """拍照清点冰箱：返回 AI 识别的食材草稿，由用户确认后再写入库存。"""
     # 此前这个端点既不校验体积也不校验真实格式，能直接把任意内容喂给视觉模型。
     image_bytes, real_mime = await validate_image_upload(image)
+    # 视觉模型同步调用最长可阻塞 45s，必须放线程池，否则会卡死事件循环。
     try:
-        items = _vision_extract_items(image_bytes, real_mime)
+        items = await asyncio.to_thread(_vision_extract_items, image_bytes, real_mime)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"视觉识别失败：{exc}")
     return {"items": items, "draft": True, "note": "AI 识别草稿，请确认或删改后写入"}
