@@ -9,8 +9,11 @@
 # 刚写过的会话文件（2 分钟内）跳过，避免与实时生成链路抢写。
 # ---------------------------------------------------------------------------
 import json
+import logging
 import threading
 import time
+
+logger = logging.getLogger(__name__)
 
 from storage.sessions import SESSIONS_DIR, update_answer_image_by_dish
 from agent_tools import find_recipe_image
@@ -102,13 +105,13 @@ def backfill_stats_once(max_items: int = MAX_ITEMS_PER_ROUND) -> dict:
         try:
             url, source = find_recipe_image(dish)
         except Exception as exc:
-            print(f"[image_retry] {dish} 补图异常：{exc}", flush=True)
+            logger.warning("[image_retry] %s 补图异常：%s", dish, exc)
             continue
         if not url:
             with _cooldown_lock:
                 _cooldown[dish] = time.time()  # 失败进冷却，1 小时内不打外部接口
                 _prune_cooldown_locked(time.time())
-            print(f"[image_retry] {dish} 暂无可靠图源，1 小时后再试", flush=True)
+            logger.info("[image_retry] %s 暂无可靠图源，1 小时后再试", dish)
             continue
         with _cooldown_lock:
             _cooldown.pop(dish, None)  # 成功即清除，下次扫描自然因有图跳过
@@ -124,7 +127,7 @@ def backfill_stats_once(max_items: int = MAX_ITEMS_PER_ROUND) -> dict:
         )
         if update_answer_image_by_dish(sid, record_id, dish, url, ai, note):
             filled += 1
-            print(f"[image_retry] 已补图：{dish}（{'AI' if ai else '联网'}）", flush=True)
+            logger.info("[image_retry] 已补图：%s（%s）", dish, 'AI' if ai else '联网')
     return {
         "total_images": total_images,
         "existing_images": existing_images,
@@ -143,15 +146,13 @@ def _loop():
     while True:
         try:
             stats = backfill_stats_once()
-            print(
-                "[image_retry] 本轮扫描图片 "
-                f"{stats['total_images']} 张，成功出现 {stats['existing_images']} 张，"
-                f"未出现 {stats['missing_images']} 张，失败中补到 "
-                f"{stats['filled_images']} 张",
-                flush=True,
+            logger.info(
+                "[image_retry] 本轮扫描图片 %s 张，成功出现 %s 张，未出现 %s 张，失败中补到 %s 张",
+                stats['total_images'], stats['existing_images'],
+                stats['missing_images'], stats['filled_images'],
             )
         except Exception as exc:
-            print(f"[image_retry] 轮次异常：{exc}", flush=True)
+            logger.warning("[image_retry] 轮次异常：%s", exc)
         time.sleep(RETRY_INTERVAL_S)
 
 

@@ -120,7 +120,7 @@ def _release_agent_slot() -> None:
     try:
         _AGENT_TURN_SEMAPHORE.release()
     except ValueError:
-        pass
+        logger.debug("[semaphore] agent slot already released", exc_info=True)
 
 
 def _notice_stream(text: str, session_id: str):
@@ -185,7 +185,7 @@ def _save_global_dish_assets(answer_obj: dict, session_id: str) -> None:
             if isinstance(recipe, dict) and str(recipe.get("name") or "").strip():
                 upsert_dish_asset(recipe, session_id)
     except Exception:
-        pass
+        logger.debug("[assets] dish asset upsert failed", exc_info=True)
 
 
 def _carry_over_same_dish_image(answer_obj: dict, session_id: str) -> bool:
@@ -219,10 +219,7 @@ def _carry_over_same_dish_image(answer_obj: dict, session_id: str) -> bool:
         recipe["image_note"] = carried["note"]
         answer_obj["image_note"] = carried["note"]
     answer_obj["image_requested"] = True
-    print(
-        f"[image-carry] 同菜微调轮沿用上一张成品图 name={recipe.get('name')!r}",
-        flush=True,
-    )
+    logger.info("[image-carry] 同菜微调轮沿用上一张成品图 name=%r", recipe.get("name"))
     return True
 
 
@@ -1213,7 +1210,7 @@ async def cancel_image_decision(
                 from storage.sessions import mark_message_cancelled
                 mark_message_cancelled(session_id, record_id)
         except Exception:
-            pass
+            logger.debug("[cancel-image] message marking failed", exc_info=True)
     message = "已取消本轮回答" if not keep_text else "已取消配图，保留文字"
     return {
         "code": 200,
@@ -1331,7 +1328,7 @@ async def chat(
         remember_candidates(candidates)
         memory_candidate_ids = [str(item.get("id") or "") for item in candidates]
     except Exception:
-        pass
+        logger.debug("[flow] memory candidate extraction failed", exc_info=True)
     # 食材清单：解析失败或条目缺 name 就整批丢弃，退回靠自然语言读食材——
     # 不让一条坏数据把整轮对话打掉（2026-10-22）。
     ingredient_items = None
@@ -1382,7 +1379,7 @@ async def chat(
                         save_img_url,
                     )
             except Exception:
-                pass
+                logger.debug("[home-service] answer update failed", exc_info=True)
             try:
                 yield f"data: {json.dumps({'token': answer}, ensure_ascii=False)}\n\n"
                 yield f"data: {json.dumps({'finish': True, 'session_id': session_id, 'record_id': pending_rec_id}, ensure_ascii=False)}\n\n"
@@ -1424,7 +1421,7 @@ async def chat(
             elif find_recent_recipe_for_image(session_id, requested_dish or None) or find_recent_recipe_for_image(session_id, None):
                 standalone_image_request = True
         except Exception:
-            pass
+            logger.debug("[flow] standalone-image intent detection failed", exc_info=True)
 
     # 确认已有图片的上一轮方案时，复用原答案，不再重新跑 Agent/搜图/生图。
     # 明确“换图/重新生成”等请求不会进入这里。
@@ -1457,7 +1454,7 @@ async def chat(
                         save_img_url,
                     )
             except Exception:
-                pass
+                logger.debug("[confirm] answer update failed", exc_info=True)
             _clear_image_cancel(session_id, turn_id)
             _forget_turn_record(session_id, turn_id)
             _end_turn(session_id)
@@ -1537,7 +1534,7 @@ async def chat(
                         if pending_rec_id is not None:
                             _update_answer(session_id, pending_rec_id, final_answer, save_img_name, save_img_type, save_img_url)
                     except Exception:
-                        pass
+                        logger.debug("[standalone-image] answer update failed", exc_info=True)
                     _save_global_dish_assets(answer_obj, session_id)
                     return
                 note = "暂无成品图，文字做法完整可照做"
@@ -1631,7 +1628,7 @@ async def chat(
                 if pending_rec_id is not None:
                     _update_answer(session_id, pending_rec_id, final_answer or "（本轮配图请求未能完成。）", save_img_name, save_img_type, save_img_url)
             except Exception:
-                pass
+                logger.debug("[standalone-image] fallback answer update failed", exc_info=True)
             _clear_image_cancel(session_id, turn_id)
             _forget_turn_record(session_id, turn_id)
             _end_turn(session_id)
@@ -1665,7 +1662,7 @@ async def chat(
 
         def _persist_once_locked():
             answer = final_answer if final_answer else "".join(full_parts)
-            print(f"[persist] sid={session_id} rec={pending_rec_id} answer_len={len(answer or '')} parts={len(full_parts)}")
+            logger.info("[persist] sid=%s rec=%s answer_len=%s parts=%s", session_id, pending_rec_id, len(answer or ''), len(full_parts))
             if not (answer and answer.strip()) or answer.strip() == "__pending__":
                 try:
                     from storage.memory_candidates import dismiss
@@ -1673,7 +1670,7 @@ async def chat(
                     for candidate_id in memory_candidate_ids:
                         dismiss(candidate_id)
                 except Exception:
-                    pass
+                    logger.debug("[persist] memory candidate dismiss failed", exc_info=True)
             # T2-P0 饮食记录：结构化答案产出菜品时自动记账（失败不阻塞聊天）
             if final_answer:
                 try:
@@ -1687,7 +1684,7 @@ async def chat(
                         _parse_members(members),
                     )
                 except Exception:
-                    pass
+                    logger.debug("[persist] meal record failed", exc_info=True)
             if not (answer and answer.strip()):
                 # 2026-10-19 失败轮不留痕（用户批准）：这一轮是被异常打断、
                 # 且一个字正文都没产出时，入口预落的 __pending__ 记录直接删掉。
@@ -1705,12 +1702,12 @@ async def chat(
                         # 前端下一轮照常能写进来）。
                         if left == 0:
                             delete_session(session_id)
-                        print(
-                            f"[persist] dropped failed turn sid={session_id} "
-                            f"rec={pending_rec_id} left={left} why={type(failure[0]).__name__}"
+                        logger.info(
+                            "[persist] dropped failed turn sid=%s rec=%s left=%s why=%s",
+                            session_id, pending_rec_id, left, type(failure[0]).__name__,
                         )
                     except Exception:
-                        pass
+                        logger.debug("[persist] failed-turn cleanup errored", exc_info=True)
                     return
                 answer = "（本轮没有生成可展示的回答，请再试一次。）"
             if _is_image_cancelled(session_id, turn_id):
@@ -1723,7 +1720,7 @@ async def chat(
                             from storage.sessions import mark_message_cancelled
                             mark_message_cancelled(session_id, pending_rec_id)
                     except Exception:
-                        pass
+                        logger.debug("[persist] cancel marking failed", exc_info=True)
                 return
             if pending_rec_id is not None:
                 try:
@@ -1742,7 +1739,7 @@ async def chat(
                             )
                         return
                 except Exception:
-                    pass  # 更新失败退回追加完整记录
+                    logger.debug("[persist] answer update failed, fall back to append", exc_info=True)  # 更新失败退回追加完整记录
             try:
                 new_rec_id = _save_record(
                     session_id,
@@ -1757,7 +1754,7 @@ async def chat(
                         session_id, new_rec_id, message, answer
                     )
             except Exception:
-                pass
+                logger.debug("[persist] new record save failed", exc_info=True)
 
         answer_dict = None  # structure 产出的 ChefAnswer dict；图片线程原地补图后重新序列化落库
         img_thread = None
@@ -1824,11 +1821,9 @@ async def chat(
                         exc,
                     )
                     continue
-                print(
-                    f"[image-thread] lookup name={name!r} "
-                    f"asset={'hit' if asset else 'miss'} source={source} "
-                    f"found={bool(image_url)}",
-                    flush=True,
+                logger.info(
+                    "[image-thread] lookup name=%r asset=%s source=%s found=%s",
+                    name, 'hit' if asset else 'miss', source, bool(image_url),
                 )
                 if _is_image_cancelled(session_id, turn_id):
                     return
@@ -1860,12 +1855,12 @@ async def chat(
                         try:
                             _update_answer(session_id, pending_rec_id, json.dumps(answer_dict, ensure_ascii=False), save_img_name, save_img_type, save_img_url)
                         except Exception:
-                            pass
+                            logger.debug("[image-thread] pending answer update failed", exc_info=True)
                     try:
                         from storage.dish_assets import update_dish_asset_image
                         update_dish_asset_image(name, image_url, ai_flag, note)
                     except Exception:
-                        pass
+                        logger.debug("[image-thread] dish asset image update failed", exc_info=True)
                 if _is_image_cancelled(session_id, turn_id):
                     return
                 events.put(("item", ("image", {
@@ -1875,10 +1870,9 @@ async def chat(
                     "url": image_url,
                     "ai_generated": ai_flag,
                 })))
-                print(
-                    f"[image-thread] emitted record_id={pending_rec_id} "
-                    f"turn_id={turn_id!r} index={index} source={source}",
-                    flush=True,
+                logger.info(
+                    "[image-thread] emitted record_id=%s turn_id=%r index=%s source=%s",
+                    pending_rec_id, turn_id, index, source,
                 )
             # 第5问：补图结束给失败终态——收集最终仍无图的菜品推 image_failed 事件，
             # 前端据此把含糊的「暂无可靠成品图」占位升级为明确的失败说明（数据诚实原则）。
@@ -1889,10 +1883,9 @@ async def chat(
                 if not r.get("image_url")
             ]
             if failed_indexes:
-                print(
-                    f"[image-thread] failed record_id={pending_rec_id} "
-                    f"indexes={failed_indexes}",
-                    flush=True,
+                logger.info(
+                    "[image-thread] failed record_id=%s indexes=%s",
+                    pending_rec_id, failed_indexes,
                 )
                 events.put(("item", ("image_failed", {
                     "record_id": pending_rec_id,
@@ -1941,7 +1934,7 @@ async def chat(
                     try:
                         _persist_once()
                     except Exception:
-                        pass
+                        logger.debug("[persist] thread-side fallback persist failed", exc_info=True)
 
         # 全局 Agent 背压：槽位满就立刻如实拒绝，不排队——排队会一直占着 HTTP 连接和心跳。
         if not _acquire_agent_slot():
@@ -2034,7 +2027,7 @@ async def chat(
                             else payload
                         )
                     except Exception as _pe:
-                        print(f"[flow] answer json-parse failed: {_pe}")
+                        logger.warning("[flow] answer json-parse failed: %s", _pe)
                         raise
                     if not isinstance(answer_dict, dict):
                         raise TypeError(
@@ -2059,7 +2052,7 @@ async def chat(
                                         candidate_names,
                                     )
                                 except Exception:
-                                    pass
+                                    logger.debug("[flow] candidate anchor persist failed", exc_info=True)
                             # 候选菜名此刻已经确定，趁用户读清单的时间把成品图先做出来。
                             # 图片链路（审核+生图）约 26s 且完全串行在文字链路之后，只有
                             # 把它前移才能既快又不缩短图片本身；失败不影响本轮——选定轮
@@ -2073,10 +2066,9 @@ async def chat(
                             continue
                         streamed_text = "".join(full_parts).strip()
                         if _prefer_streamed_opening(answer_dict, streamed_text):
-                            print(
-                                f"[flow] preserved streamed opening: "
-                                f"len={len(streamed_text)} rec={pending_rec_id}",
-                                flush=True,
+                            logger.info(
+                                "[flow] preserved streamed opening: len=%s rec=%s",
+                                len(streamed_text), pending_rec_id,
                             )
                         # 只有模型确实产出具体菜品时，推荐阶段才进入图片展示；
                         # 普通健康问答即使命中饮食关键词，也不生成空图片槽。

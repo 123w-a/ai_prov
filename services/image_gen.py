@@ -582,7 +582,7 @@ def _parse_quality_assessment(text: str):
 def _audit_generated_dish_image(dish_name: str, image_bytes: bytes, content_type: str):
     """用视觉模型验收生成图；任何不确定结果都放行首图，不阻塞稳定出图。"""
     if not IMAGE_QUALITY_ENABLED:
-        print("[image_gen] 视觉验收已关闭，直接使用生成图")
+        logger.info("[image_gen] 视觉验收已关闭，直接使用生成图")
         return None
     global _IMAGE_QUALITY_LLM
     try:
@@ -618,11 +618,12 @@ def _audit_generated_dish_image(dish_name: str, image_bytes: bytes, content_type
         raw_text = extract_message_text(response)
         assessment = _parse_quality_assessment(raw_text)
         if assessment:
-            print(
-                f"[image_gen] 视觉验收 {dish_name}："
-                f"菜名{'通过' if assessment['dish_name_match'] else '失败'}，"
-                f"形态{'通过' if assessment['ingredient_shape_match'] else '失败'}，"
-                f"食欲 {assessment['appeal_score']:.1f}/5"
+            logger.info(
+                "[image_gen] 视觉验收 %s：菜名%s，形态%s，食欲 %.1f/5",
+                dish_name,
+                '通过' if assessment['dish_name_match'] else '失败',
+                '通过' if assessment['ingredient_shape_match'] else '失败',
+                assessment['appeal_score'],
             )
         else:
             preview = " ".join(str(raw_text or "").split())[:300]
@@ -697,7 +698,7 @@ def generate_dish_image(dish_name: str, skip_cache: bool = False):
     cache = _load_cache()
     cached_url = _find_cached_url(cache, dish_name)
     if cached_url and not skip_cache:
-        print(f"[image_gen] 命中缓存，秒出图（零成本）：{cache_key}")
+        logger.info("[image_gen] 命中缓存，秒出图（零成本）：%s", cache_key)
         return cached_url
 
     # --- 1. 无密钥直接降级（不打断主流程） ---
@@ -733,9 +734,9 @@ def generate_dish_image(dish_name: str, skip_cache: bool = False):
             strict=strict,
             retry_problems=retry_problems,
         )
-        print(
-            f"[image_gen] 调用通义万相生成菜品图：{cache_key}（模型 {WANX_MODEL}，"
-            f"{'严格纠错' if strict else '首图'}，超时 {attempt_timeout}s）"
+        logger.info(
+            "[image_gen] 调用通义万相生成菜品图：%s（模型 %s，%s，超时 %ss）",
+            cache_key, WANX_MODEL, '严格纠错' if strict else '首图', attempt_timeout,
         )
         gen_url = _request_wanx_image(prompt, negative_prompt, timeout_s=attempt_timeout)
         if not gen_url:
@@ -756,7 +757,7 @@ def generate_dish_image(dish_name: str, skip_cache: bool = False):
             break
         if attempt_no == 1:
             retry_problems = (assessment or {}).get("problems") or []
-            print("[image_gen] 首图未通过视觉验收，启用严格提示词纠错重生成一次")
+            logger.warning("[image_gen] 首图未通过视觉验收，启用严格提示词纠错重生成一次")
 
     chosen = _select_generated_attempt(attempts)
     if not chosen:
@@ -778,7 +779,7 @@ def generate_dish_image(dish_name: str, skip_cache: bool = False):
                 f"（形态{'通过' if chosen_assessment.get('ingredient_shape_match') else '未通过'}，"
                 f"食欲 {float(chosen_assessment.get('appeal_score', 0)):.1f}/5）"
             )
-        print(f"[image_gen] 生成并缓存成功{quality_note}：{cache_key} -> {oss_url}")
+        logger.info("[image_gen] 生成并缓存成功%s：%s -> %s", quality_note, cache_key, oss_url)
         return oss_url
     except TimeoutError:
         logger.warning("[image_gen] 上传 OSS 超时（>15s），回退无图：%s", cache_key)

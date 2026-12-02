@@ -1,5 +1,6 @@
 import mimetypes  # 区分 JPG / PNG 等 MIME 类型
 import json
+import logging
 from langchain_core.messages import HumanMessage, AIMessageChunk  # 用户消息类 + 流式增量块类型
 
 # 主脑模型选择统一交给 .env 的 CHEF_PROVIDER 开关（见 model_name.resolve_provider）：
@@ -11,6 +12,8 @@ from services.oss import upload_to_oss  # 把图片上传到 OSS 并返回公网
 from agent_tools import get_file  # 复用工具读取本地偏好文件（沙箱已限制目录）
 from storage.feedback import recent_down_dishes  # 近期被踩菜名 → 推荐约束注入
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 # 用户长期偏好文件路径（白名单目录 data/ 下）
 _PREFS_PATH = str(Path(__file__).resolve().parent / "data" / "preferences.txt")
@@ -246,7 +249,7 @@ def build_human_message(
             ]
             confirmed_draft = _normalize_ingredient_draft(clean_items) if clean_items else []
         except Exception as exc:
-            print(f"[vision] 食材清单归一化失败，本次忽略清单：{exc}")
+            logger.warning("[vision] 食材清单归一化失败，本次忽略清单：%s", exc)
             confirmed_draft = []
 
     if image_url:
@@ -268,7 +271,7 @@ def build_human_message(
 
                 ingredient_draft = _extract_ingredient_draft(vision_text)
         except Exception as exc:
-            print(f"[vision] 图片预处理失败，主脑改走文字降级：{exc}")
+            logger.warning("[vision] 图片预处理失败，主脑改走文字降级：%s", exc)
             text = (
                 f"{text}\n\n"
                 "【图片识别未完成】当前视觉服务不可用，"
@@ -485,10 +488,10 @@ def _stream_agent(message, session_id):
                     elif node == "run_tools":
                         used = (update or {}).get("tool_calls_in_turn")
                         if used is not None:
-                            print(f"[agent-metrics] tool_calls_in_turn={used}")
+                            logger.info("[agent-metrics] tool_calls_in_turn=%s", used)
                         continue
                     elif node == "tool_budget_finalize":
-                        print("[agent-metrics] tool_budget_exhausted=true")
+                        logger.info("[agent-metrics] tool_budget_exhausted=true")
                         msgs = (update or {}).get("messages") or []
                         tail_type = type(msgs[-1]).__name__ if msgs else "none"
                         if msgs and tail_type == "AIMessage":
@@ -506,7 +509,7 @@ def _stream_agent(message, session_id):
                         status = (update or {}).get("verify_status")
                         attempts = (update or {}).get("verify_attempts")
                         if status is not None:
-                            print(f"[agent-metrics] verify_status={status} verify_attempts={attempts}")
+                            logger.info("[agent-metrics] verify_status=%s verify_attempts=%s", status, attempts)
                             if status == "retry":
                                 # 护栏打回重生成：上一版正文此刻已经全部流式外发过了
                                 # （verify_answer 必然在 chef_think 整条消息结束之后才跑），
@@ -559,7 +562,7 @@ def _stream_agent(message, session_id):
                         continue
                     msgs = (update or {}).get("messages") or []
                     tail_type = type(msgs[-1]).__name__ if msgs else "none"
-                    print(f"[stream] updates structure_answer tail={tail_type} n={len(msgs)}")
+                    logger.debug("[stream] updates structure_answer tail=%s n=%s", tail_type, len(msgs))
                     # 类型名字符串判定而非 isinstance：项目里存在两份 langchain
                     # 类对象（agent_chains 与 main 各自 import），isinstance 跨身份恒 False。
                     if msgs and tail_type == "AIMessage":

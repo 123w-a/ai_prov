@@ -233,7 +233,7 @@ def _migrate_from_sqlite_once():
         _safe_unlink(db_path)
     except Exception as e:
         # 迁移失败不影响启动；旧 sessions.db 留着，下次启动再试
-        print(f"[sessions_store] 从 SQLite 迁移失败，保留 sessions.db：{e}")
+        _logger.warning("从 SQLite 迁移失败，保留 sessions.db：%s", e)
 
 
 def create_session():

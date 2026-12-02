@@ -8,8 +8,11 @@ from pydantic import ValidationError  # Pydantic schema 越界/缺字段校验�
 import os
 import json
 import threading
+import logging
 
 from .schemas import ChefAnswer#就是要回答的东西得到全部规范
+
+logger = logging.getLogger(__name__)
 
 
 class CompactPydanticOutputParser(PydanticOutputParser):
@@ -209,18 +212,18 @@ def build_structured_answer(context: str) -> ChefAnswer:
         try:
             if attempt == 0:
                 result = _get_chef_answer_chain().invoke({"context": context})
-                print(f"[structure] attempt0 ok { _time.time()-t0:.1f}s")
+                logger.info("[structure] attempt0 ok %.1fs", _time.time() - t0)
                 return result
             # 重试：专用修正链，把上次错误反馈给模型自我修正
-            print(f"[structure] attempt{attempt} retry after { _time.time()-t0:.1f}s err={str(last_err)[:80]}")
+            logger.info("[structure] attempt%s retry after %.1fs err=%s", attempt, _time.time() - t0, str(last_err)[:80])
             result = (_STRUCTURE_FIX_PROMPT | _get_structure_llm() | chef_parser).invoke(
                 {"context": context, "error": str(last_err)}
             )
-            print(f"[structure] attempt{attempt} fix ok { _time.time()-t0:.1f}s")
+            logger.info("[structure] attempt%s fix ok %.1fs", attempt, _time.time() - t0)
             return result
         except (ValidationError, OutputParserException) as e:
             last_err = e
-            print(f"[structure] attempt{attempt} parse-fail { _time.time()-t0:.1f}s: {str(e)[:100]}")
+            logger.warning("[structure] attempt%s parse-fail %.1fs: %s", attempt, _time.time() - t0, str(e)[:100])
     # 重试耗尽，抛出最后错误，交给 structure_answer_node 的降级逻辑
     raise last_err  # type: ignore[arg-type]
 

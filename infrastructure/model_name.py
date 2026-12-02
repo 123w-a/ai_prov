@@ -108,14 +108,14 @@ def resolve_provider(preferred=None):#在graph中找到用哪个模型中
     fallback = _first_configured()#获取第一个可用的模型
     if fallback:
         if preferred and preferred != fallback:
-            print(
-                f"[model] 指定 provider={preferred!r} 未配置 api_key，"
-                f"已自动回退到 {fallback!r}"
+            logger.warning(
+                "[model] 指定 provider=%r 未配置 api_key，已自动回退到 %r",
+                preferred, fallback,
             )
         elif env_provider and env_provider != fallback:
-            print(
-                f"[model] CHEF_PROVIDER={env_provider!r} 未配置 api_key，"
-                f"已自动回退到 {fallback!r}"
+            logger.warning(
+                "[model] CHEF_PROVIDER=%r 未配置 api_key，已自动回退到 %r",
+                env_provider, fallback,
             )
         return fallback
     raise ValueError(

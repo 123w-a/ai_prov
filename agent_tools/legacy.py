@@ -7,6 +7,7 @@ import os           # 读环境变量（UNSPLASH_ACCESS_KEY）
 import re           # 解析 Bing 国内版返回 HTML 里的图片直链
 import csv          # 读取结构化营养表 nutrition_table.csv
 import json#工具返回值打包成结构化 JSON（文本与图片 URL 分字段）
+import logging
 import requests#后端直接下载国内能访问的图片
 import threading
 from pathlib import Path#路径解析
@@ -15,6 +16,8 @@ from langchain_core.tools import tool  # 创键工具
 from services.oss import upload_to_oss  # 把成品图上传到OSS并返回公网URL
 from domain.allergen_rules import audit_allergens
 from rag.page_labels import printed_page  # 物理页 -> 文档印刷页码
+
+logger = logging.getLogger(__name__)
 
 load_dotenv()
 
@@ -134,10 +137,10 @@ def _get_tavily():
                 include_images=False,         # 默认聊天不顺带抓图，配图仅在显式请求时走独立链路
                 include_image_descriptions=False,
             )
-            print("[agent_tools] Tavily 已就绪，web_search 可用")
+            logger.info("[agent_tools] Tavily 已就绪，web_search 可用")
         except Exception as _tavily_exc:
             tavily = None
-            print(f"[agent_tools] Tavily 未配置或不可用，web_search 已降级：{_tavily_exc}")
+            logger.warning("[agent_tools] Tavily 未配置或不可用，web_search 已降级：%s", _tavily_exc)
         _tavily_initialized = True
     return tavily
 
@@ -219,7 +222,7 @@ def _recipe_image_matches(recipe_name: str, image_bytes: bytes, content_type: st
         except Exception as primary_exc:
             # 视觉模型额度或服务异常时，保留已有的可用模型作为审核备用；
             # 两个模型都失败仍然拒绝放行，不能把未审核图片上传到 OSS。
-            print(f"[image_check] 视觉模型失败，尝试备用模型：{primary_exc}")
+            logger.warning("[image_check] 视觉模型失败，尝试备用模型：%s", primary_exc)
             fallback_llm = get_langchain_llm(
                 temperature=0,
                 max_tokens=30,
@@ -235,11 +238,11 @@ def _recipe_image_matches(recipe_name: str, image_bytes: bytes, content_type: st
             )
         result = str(result).strip().upper()
         matched = result.startswith("YES") or result.startswith("是")
-        print(f"[image_check] {recipe_name} -> {'通过' if matched else '跳过'}")
+        logger.info("[image_check] %s -> %s", recipe_name, '通过' if matched else '跳过')
         return _remember(matched)
     except Exception as exc:
         # 审核模型不可用时不放行未审核图片，优先保证图片与菜名不乱配。
-        print(f"[image_check] 审核失败，跳过候选图：{exc}")
+        logger.warning("[image_check] 审核失败，跳过候选图：%s", exc)
         return _remember(False)
 
 # --------------------------------------------------------------------------- #

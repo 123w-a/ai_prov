@@ -55,10 +55,15 @@ def _warmup_knowledge_base() -> None:
         # 真要重排就设 KB_ENABLE_RERANK=1，它会在首次检索时惰性加载（见 retriever._rerank_enabled）。
         retriever.store.search("知识库预热", n_results=1)  # 走一次真实向量检索
         set_knowledge_base_status("ready")
-        print(f"[warmup] 知识库预热完成，用时 {time.time() - started:.1f}s（reranker={'on' if retriever._reranker else 'off'}）", flush=True)
+        logging.getLogger("api.warmup").info(
+            "[warmup] 知识库预热完成，用时 %.1fs（reranker=%s）",
+            time.time() - started, 'on' if retriever._reranker else 'off',
+        )
     except Exception as exc:  # 预热失败不阻塞服务启动，首次提问时再惰性加载
         set_knowledge_base_status("degraded", str(exc))
-        print(f"[warmup] 知识库预热失败，知识库降级为仅文本检索（将在首次提问时重试）：{exc}", flush=True)
+        logging.getLogger("api.warmup").warning(
+            "[warmup] 知识库预热失败，知识库降级为仅文本检索（将在首次提问时重试）：%s", exc,
+        )
 
 
 def _start_knowledge_base_warmup() -> None:
