@@ -125,9 +125,11 @@ test('坐标能力仍在：解析不出地名也照样按坐标查附近，且�
   // 源码级守卫：把"取消失败文案"误伤成"取消按坐标查询"时这条要变红。
   // （页面行为由真实浏览器验收另证；这里保的是"别顺手删掉那条链路"。）
   const src = readFileSync(new URL('./useNearby.ts', import.meta.url), 'utf8')
-  // 拿到坐标后：既 setOrigin 又 load(keyword, gcj)——按坐标查
+  // 拿到坐标后：既 setOrigin 又 load(keyword, gcj, …)——按坐标查
+  // （放宽说明：load 后来加了 targetPage 形参，实际调用是 load(keyword, gcj, 1)；
+  //   这里钉的是「坐标链路存在」这条契约，不钉参数个数，故 gcj 后允许 `)` 或 `,`。）
   assert.match(src, /setOrigin\(gcj\)/)
-  assert.match(src, /void load\(keyword, gcj\)/)
+  assert.match(src, /void load\(keyword, gcj[,)]/)
   // 成功态文案只在 resolved 为真时才可能非空（geoSelfNote 的第一分支）
   assert.match(src, /setNote\(geoSelfNote\(r\.resolved, r\.label, r\.warning\)\)/)
 })
