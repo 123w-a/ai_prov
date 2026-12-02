@@ -1,0 +1,19 @@
+{
+  "schema": "ai-prov.rag-eval-set.v1",
+  "notes": "文档级锚定评估集：expect_source 是 kb/ 下真实存在的文档名关键词，断言为 hit.source 包含该关键词。样本必须可核实——新增样本前先确认对应文档真实入库，不允许凭印象编造（评估集失真比没有评估更糟）。文本级片段断言（expect_text）留作后续人工标注扩展。",
+  "k": 3,
+  "items": [
+    {"id": "salt-limit-hypertension", "query": "高血压患者每天食盐摄入量应该控制在多少", "expect_source": "高血压"},
+    {"id": "gout-beer", "query": "痛风患者能不能喝啤酒吃海鲜", "expect_source": "痛风"},
+    {"id": "diabetes-meals", "query": "糖尿病饮食三餐应该怎么安排", "expect_source": "糖尿病"},
+    {"id": "hyperlipidemia-oil", "query": "高血脂的人做菜用什么油比较好", "expect_source": "高脂血症"},
+    {"id": "obesity-weight-loss-diet", "query": "减脂期一日能量摄入怎么安排", "expect_source": "肥胖"},
+    {"id": "ckd-protein", "query": "慢性肾病要限制蛋白质摄入吗", "expect_source": "肾脏病"},
+    {"id": "vitamin-d-intake", "query": "幼儿维生素D每天的参考摄入量是多少", "expect_source": "维生素"},
+    {"id": "sodium-label", "query": "预包装食品营养成分表里的钠含量怎么看", "expect_source": "标签"},
+    {"id": "healthy-canteen", "query": "营养健康食堂的建设有哪些要求", "expect_source": "食堂"},
+    {"id": "children-diet-guide", "query": "学龄儿童每天应该怎么搭配膳食", "expect_source": "学龄儿童"},
+    {"id": "elderly-diet", "query": "老年人的膳食有什么特殊要求", "expect_source": "老年人"},
+    {"id": "pregnancy-nutrition", "query": "孕期补叶酸要注意什么", "expect_source": "孕期"}
+  ]
+}
