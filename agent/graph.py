@@ -166,6 +166,15 @@ def _family_allergens() -> list:
         return []
 
 
+def _parse_json_object(raw: str) -> "dict | None":
+    """宽松解析模型消息正文里的 JSON 对象；解析失败或非 dict 一律返回 None。"""
+    try:
+        data = json.loads(str(raw or "").strip())
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def _allergens_for_audit(session_id: str | None = None) -> list:
     """审计激活成员及当前会话待确认过敏原；其他成员由逐菜分餐矩阵处理。"""
     merged = list(_active_profile_allergens())
@@ -175,7 +184,7 @@ def _allergens_for_audit(session_id: str | None = None) -> list:
 
             merged.extend(get_session_allergens(session_id))
         except Exception:
-            pass
+            logger.debug("[allergens] session allergens merge failed", exc_info=True)
     return list(dict.fromkeys(item for item in merged if item))
 
 
@@ -583,7 +592,7 @@ def _close_checkpointer() -> None:
     try:
         connection.close()
     except Exception:
-        pass
+        logger.debug("checkpointer close failed during exit", exc_info=True)
 
 
 atexit.register(_close_checkpointer)
@@ -935,11 +944,10 @@ def _recent_recipe_names(messages, limit=8):
         raw = str(getattr(m, "content", "") or "").strip()
         if not raw.startswith("{"):
             continue
-        try:
-            data = json.loads(raw)
-        except Exception:
+        data = _parse_json_object(raw)
+        if data is None:
             continue
-        recipes = data.get("recipes") if isinstance(data, dict) else None
+        recipes = data.get("recipes")
         if not isinstance(recipes, list):
             continue
         for recipe in recipes:
@@ -1669,11 +1677,8 @@ def _has_delivered_card(messages) -> bool:
         raw = str(getattr(m, "content", "") or "").strip()
         if not raw.startswith("{"):
             return False
-        try:
-            data = json.loads(raw)
-        except Exception:
-            return False
-        if not isinstance(data, dict):
+        data = _parse_json_object(raw)
+        if data is None:
             return False
         # 只认「已经交付了菜谱卡片」这一种形态；候选清单不算。
         recipes = data.get("recipes")
@@ -1713,11 +1718,10 @@ def _latest_delivered_card_recipe_names(messages, limit=8):
         raw = str(getattr(message, "content", "") or "").strip()
         if not raw.startswith("{"):
             continue
-        try:
-            data = json.loads(raw)
-        except Exception:
+        data = _parse_json_object(raw)
+        if data is None:
             continue
-        recipes = data.get("recipes") if isinstance(data, dict) else None
+        recipes = data.get("recipes")
         if not isinstance(recipes, list) or not recipes:
             continue
         names = []
@@ -2031,11 +2035,8 @@ def _recent_candidates(messages, limit=8):
         if not raw.startswith("{"):
             # 一段真正的正文（markdown）——说明候选之后已经发生过别的对话轮，停。
             return []
-        try:
-            data = json.loads(raw)
-        except Exception:
-            return []
-        if not isinstance(data, dict):
+        data = _parse_json_object(raw)
+        if data is None:
             return []
         if str(data.get("answer_kind") or "") == "candidates":
             names = [str(n).strip() for n in (data.get("candidates") or []) if str(n).strip()]
@@ -2066,11 +2067,8 @@ def _older_candidates(messages, limit=8):
         raw = str(getattr(m, "content", "") or "").strip()
         if not raw.startswith("{"):
             continue
-        try:
-            data = json.loads(raw)
-        except Exception:
-            continue
-        if not isinstance(data, dict):
+        data = _parse_json_object(raw)
+        if data is None:
             continue
         if str(data.get("answer_kind") or "") != "candidates":
             continue
@@ -2088,11 +2086,8 @@ def _latest_card_recipe_count(messages) -> int:
         raw = str(getattr(m, "content", "") or "").strip()
         if not raw.startswith("{"):
             continue
-        try:
-            data = json.loads(raw)
-        except Exception:
-            continue
-        if not isinstance(data, dict):
+        data = _parse_json_object(raw)
+        if data is None:
             continue
         recipes = data.get("recipes")
         if isinstance(recipes, list) and recipes:
@@ -2782,10 +2777,10 @@ def run_tools_node(state: "ChefState"):
     try:
         report = _tool_result_budget_report(tool_messages)
         if report["tools"]:
-            print(
-                f"[agent-metrics] tool_result_chars before={report['before']} "
-                f"after={report['after']} saved={report['saved']} "
-                f"({report['saved_pct']}%) tools={report['tools']}"
+            logger.info(
+                "[agent-metrics] tool_result_chars before=%s after=%s saved=%s (%s%%) tools=%s",
+                report['before'], report['after'], report['saved'],
+                report['saved_pct'], report['tools'],
             )
     except Exception:
         pass
