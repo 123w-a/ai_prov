@@ -1,0 +1,1 @@
+# tests/infrastructure：配置层等价语义测试
