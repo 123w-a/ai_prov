@@ -138,7 +138,10 @@ class StreamedTurnContractTest(unittest.TestCase):
 
         errors = [i for i, ev in enumerate(events) if "error" in ev]
         self.assertEqual(len(errors), 1)
-        self.assertIn("boom-sse-contract", events[errors[0]]["error"])
+        # 2026-12-02 脱敏契约：error 帧不再透传异常原文（原文只进日志 logger.exception），
+        # 对外统一为中文提示；本用例的核心意图是"error 是最后一个事件、不发 finish"，
+        # 该顺序断言保持不变，此处只把文案断言对齐脱敏后的固定文案。
+        self.assertEqual(events[errors[0]]["error"], "本轮处理出现异常，请稍后重试")
         self.assertEqual(errors[0], len(events) - 1)       # error 是最后一个事件
         self.assertNotIn("finish", events[-1])             # 无 finish，不得当成功
         for ev in events:
@@ -239,7 +242,8 @@ class FailoverBranchContractTest(unittest.TestCase):
 
         errors = [i for i, ev in enumerate(events) if "error" in ev]
         self.assertEqual(len(errors), 1)
-        self.assertIn("fallback-provider-dead", events[errors[0]]["error"])
+        # 2026-12-02 脱敏契约：同上，只校验对外中文提示，不校验异常原文。
+        self.assertEqual(events[errors[0]]["error"], "本轮处理出现异常，请稍后重试")
         self.assertEqual(errors[0], len(events) - 1)
         self.assertNotIn("finish", events[-1])
 
