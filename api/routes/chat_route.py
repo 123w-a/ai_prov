@@ -136,6 +136,98 @@ def _notice_stream(text: str, session_id: str):
     return StreamingResponse(generator(), media_type="text/event-stream")
 
 
+def _prepare_answer_payload(
+    answer_dict: dict,
+    full_parts: list[str],
+    image_requested: bool,
+    session_id: str,
+    pending_rec_id: str | None,
+) -> tuple["dict | None", "str | None"]:
+    """结构化 answer 的展示前准备（2026-12-03 从 event_generator 逐行搬移，行为不变）。
+
+    返回 (answer_dict, final_answer)：
+    - 候选快速路径：落候选锚点 + 预取候选图后返回 (None, None)，不向前端推 answer；
+    - 普通卡片：标注 image_requested、必要时沿用同菜旧图、保存菜品资产，返回处理后的
+      dict 与用于落库的 JSON 字符串。
+    """
+    if answer_dict.get("answer_kind") == "candidates":
+        candidate_names = [
+            str(name).strip()
+            for name in (answer_dict.get("candidates") or [])
+            if str(name).strip()
+        ]
+        if candidate_names and pending_rec_id is not None:
+            try:
+                from storage.sessions import set_message_candidates
+                set_message_candidates(
+                    session_id,
+                    pending_rec_id,
+                    candidate_names,
+                )
+            except Exception:
+                logger.debug("[flow] candidate anchor persist failed", exc_info=True)
+        # 候选菜名此刻已经确定，趁用户读清单的时间把成品图先做出来。
+        # 图片链路（审核+生图）约 26s 且完全串行在文字链路之后，只有把它前移才能
+        # 既快又不缩短图片本身；失败不影响本轮——选定轮仍会照原路补图。
+        _prefetch_candidate_images(candidate_names)
+        # 候选清单已经通过正文 token 流式展示；不能再把 candidates payload 作为
+        # answer 推给前端，否则会显示原始 JSON 或触发错误的结构化卡片。
+        return None, None
+    streamed_text = "".join(full_parts).strip()
+    if _prefer_streamed_opening(answer_dict, streamed_text):
+        logger.info(
+            "[flow] preserved streamed opening: len=%s rec=%s",
+            len(streamed_text), pending_rec_id,
+        )
+    # 只有模型确实产出具体菜品时，推荐阶段才进入图片展示；
+    # 普通健康问答即使命中饮食关键词，也不生成空图片槽。
+    has_recipes = any(
+        isinstance(recipe, dict) and str(recipe.get("name") or "").strip()
+        for recipe in (answer_dict.get("recipes") or [])
+    )
+    answer_dict["image_requested"] = bool(image_requested and has_recipes)
+    if answer_dict["image_requested"]:
+        # 图片严格走 answer 之后的 image 事件，不能把缓存图或模型图直接塞进
+        # 结构化 answer，否则前端会表现为“结构化和图片同出”。
+        for recipe in answer_dict.get("recipes") or []:
+            if not isinstance(recipe, dict):
+                continue
+            recipe["image_url"] = None
+            recipe["image_ai_generated"] = False
+        if answer_dict.get("recipes"):
+            answer_dict["image_url"] = None
+            answer_dict["image_ai_generated"] = False
+    elif has_recipes:
+        # 同菜微调轮（「要严格控制」「我妈妈在控糖…」这类对本轮已定菜品的
+        # 约束/版本调整）不走配图链路，但会重出一张卡片——如果就这么落库，
+        # 用户看到同一道菜的新卡片却把上一张的成品图弄丢了（"重复出卡不出图"）。
+        # 这里只做一件事：单菜且与上一张已交付卡片是同一道菜（菜名归一化后
+        # 相同）时，就地沿用上一张的图；不改配图开关的既有判定，也不再烧一次
+        # 生图/搜图。多菜卡片存在歧义，不在此列。
+        _carry_over_same_dish_image(answer_dict, session_id)
+    _save_global_dish_assets(answer_dict, session_id)
+    # 复用缓存图片（上面那步）时不会启动补图线程，于是 done 分支不会有
+    # img_thread 来把 answer_dict 回填进 final_answer。不在这里同步一次，
+    # 落库的就是「富化图片之前」的原始包：用户先看到有图的卡片，前端 +1.8s/+6s
+    # 同步后图片又消失。
+    final_answer = json.dumps(answer_dict, ensure_ascii=False)
+    return answer_dict, final_answer
+
+
+def _sse_answer_events(answer_dict: dict, session_id: str, turn_id: str):
+    """推送结构化卡片的 SSE 帧（structuring → answer），返回是否需要启动补图线程。"""
+    # 先通知前端"正文说完了，正在整理卡片"，再推整包 JSON
+    yield _sse_event({'structuring': True})
+    yield _sse_event({'answer': answer_dict})
+    # 严格保证卡片先出、图片后补：必须等 answer 已经写入 SSE 后才启动补图线程，
+    # 避免图片线程抢跑导致前端看起来“结构化和图片同出”。
+    return bool(
+        answer_dict.get("image_requested")
+        and not _is_image_cancelled(session_id, turn_id)
+        and any(not r.get("image_url") for r in (answer_dict.get("recipes") or []))
+    )
+
+
 def _prune_cancel_state_locked(now: float | None = None) -> None:
     """清理过期取消标记，并给异常突发流量加上内存上限。"""
     now = time.monotonic() if now is None else now
@@ -2043,80 +2135,17 @@ async def chat(
                         )
                     # 持久化和饮食记账仍使用 JSON 字符串；SSE 内部允许 dict，
                     # 但不能把 dict 沿着落库兜底继续传下去。
-                    final_answer = json.dumps(answer_dict, ensure_ascii=False)
-                    if isinstance(answer_dict, dict):
-                        if answer_dict.get("answer_kind") == "candidates":
-                            candidate_names = [
-                                str(name).strip()
-                                for name in (answer_dict.get("candidates") or [])
-                                if str(name).strip()
-                            ]
-                            if candidate_names and pending_rec_id is not None:
-                                try:
-                                    from storage.sessions import set_message_candidates
-                                    set_message_candidates(
-                                        session_id,
-                                        pending_rec_id,
-                                        candidate_names,
-                                    )
-                                except Exception:
-                                    logger.debug("[flow] candidate anchor persist failed", exc_info=True)
-                            # 候选菜名此刻已经确定，趁用户读清单的时间把成品图先做出来。
-                            # 图片链路（审核+生图）约 26s 且完全串行在文字链路之后，只有
-                            # 把它前移才能既快又不缩短图片本身；失败不影响本轮——选定轮
-                            # 仍会照原路补图，本调用不改变任何既有判定与展示顺序。
-                            _prefetch_candidate_images(candidate_names)
-                            # 候选清单已经通过正文 token 流式展示；不能再把
-                            # candidates payload 作为 answer 推给前端，否则会显示原始 JSON
-                            # 或触发错误的结构化卡片。
-                            answer_dict = None
-                            final_answer = None
-                            continue
-                        streamed_text = "".join(full_parts).strip()
-                        if _prefer_streamed_opening(answer_dict, streamed_text):
-                            logger.info(
-                                "[flow] preserved streamed opening: len=%s rec=%s",
-                                len(streamed_text), pending_rec_id,
-                            )
-                        # 只有模型确实产出具体菜品时，推荐阶段才进入图片展示；
-                        # 普通健康问答即使命中饮食关键词，也不生成空图片槽。
-                        has_recipes = any(
-                            isinstance(recipe, dict) and str(recipe.get("name") or "").strip()
-                            for recipe in (answer_dict.get("recipes") or [])
-                        )
-                        answer_dict["image_requested"] = bool(image_requested and has_recipes)
-                        if answer_dict["image_requested"]:
-                            # 图片严格走 answer 之后的 image 事件，不能把缓存图或模型图
-                            # 直接塞进结构化 answer，否则前端会表现为“结构化和图片同出”。
-                            for recipe in answer_dict.get("recipes") or []:
-                                if not isinstance(recipe, dict):
-                                    continue
-                                recipe["image_url"] = None
-                                recipe["image_ai_generated"] = False
-                            if answer_dict.get("recipes"):
-                                answer_dict["image_url"] = None
-                                answer_dict["image_ai_generated"] = False
-                        elif has_recipes:
-                            # 同菜微调轮（「要严格控制」「我妈妈在控糖…」这类对本轮已定菜品的
-                            # 约束/版本调整）不走配图链路，但会重出一张卡片——如果就这么落库，
-                            # 用户看到同一道菜的新卡片却把上一张的成品图弄丢了（"重复出卡不出图"，
-                            # 实测 sessions/user_d2cc49f12c rec7：醋溜土豆丝 → 同名卡片无图）。
-                            # 这里只做一件事：单菜且与上一张已交付卡片是同一道菜（菜名归一化后
-                            # 相同）时，就地沿用上一张的图；不改配图开关的既有判定，也不再烧一次
-                            # 生图/搜图。多菜卡片存在歧义，不在此列。
-                            _carry_over_same_dish_image(answer_dict, session_id)
-                        _save_global_dish_assets(answer_dict, session_id)
-                        # 复用缓存图片（上面那步）时不会启动补图线程，于是 done 分支
-                        # 不会有 img_thread 来把 answer_dict 回填进 final_answer。
-                        # 不在这里同步一次，落库的就是「富化图片之前」的原始包：
-                        # 用户先看到有图的卡片，前端 +1.8s/+6s 同步后图片又消失。
-                        final_answer = json.dumps(answer_dict, ensure_ascii=False)
-                    # 先通知前端"正文说完了，正在整理卡片"，再推整包 JSON
-                    yield _sse_event({'structuring': True})
-                    yield _sse_event({'answer': answer_dict})
-                    # 严格保证卡片先出、图片后补：必须等 answer 已经写入 SSE 后
-                    # 才启动补图线程，避免图片线程抢跑导致前端看起来“结构化和图片同出”。
-                    if answer_dict.get("image_requested") and not _is_image_cancelled(session_id, turn_id) and any(not r.get("image_url") for r in (answer_dict.get("recipes") or [])):
+                    # 展示前准备（候选快速路径返回 None；普通卡片返回处理后 dict+落库 JSON）
+                    # 已抽到 _prepare_answer_payload（2026-12-03），此处只保留编排。
+                    answer_dict, final_answer = _prepare_answer_payload(
+                        answer_dict, full_parts, image_requested, session_id, pending_rec_id,
+                    )
+                    if answer_dict is None:
+                        continue
+                    needs_image_thread = yield from _sse_answer_events(
+                        answer_dict, session_id, turn_id,
+                    )
+                    if needs_image_thread:
                         img_thread = threading.Thread(target=_fill_images, daemon=True)
                         img_thread.start()
                 elif kind == "image":
