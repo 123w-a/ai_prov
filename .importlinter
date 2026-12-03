@@ -1,0 +1,45 @@
+# Import Linter 契约（P2 架构自动检查）。
+# 依赖方向规则与规划文档 4.3 节一致：
+#   1. scenarios 不得依赖 api（场景层不碰传输对象）；
+#   2. domain / infrastructure 不得反向依赖 agent / api / scenarios。
+# 仅声明当前真实需要的契约；layers / independence 等确有分层需要时再加。
+[importlinter]
+# 仓库无统一顶层包：以各业务顶层模块为根包（均含 __init__.py）。
+root_packages =
+    agent
+    agent_tools
+    api
+    domain
+    infrastructure
+    rag
+    scenarios
+    services
+    storage
+
+[importlinter:contract:scenarios-no-api]
+name = scenarios 不依赖 api
+type = forbidden
+source_modules =
+    scenarios
+forbidden_modules =
+    api
+
+[importlinter:contract:domain-independent]
+name = domain 不反向依赖 agent/api/scenarios
+type = forbidden
+source_modules =
+    domain
+forbidden_modules =
+    agent
+    api
+    scenarios
+
+[importlinter:contract:infrastructure-independent]
+name = infrastructure 不反向依赖 agent/api/scenarios
+type = forbidden
+source_modules =
+    infrastructure
+forbidden_modules =
+    agent
+    api
+    scenarios
