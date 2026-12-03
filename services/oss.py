@@ -6,20 +6,14 @@ import os
 from dotenv import load_dotenv
 import alibabacloud_oss_v2 as oss
 
-# 2026-12-02 收口：环境配置统一定义在 infrastructure/configs（同名常量导入）。
-# configs 在导入时执行 load_dotenv，时序与本模块原先自读等价。
-from infrastructure.configs import (
-    OSS_ENDPOINT as ENDPOINT,
-    OSS_BUCKET as BUCKET_NAME,
-    OSS_ACCESS_KEY as ACCESS_KEY,
-    OSS_SECRET_KEY as SECRET_KEY,
-    OSS_BASE_URL as BASE_URL,
-    WEBP_QUALITY,
-    WEBP_MIN_GAIN,
-    WEBP_METHOD,
-)
-
 load_dotenv()
+
+# 环境变量读取
+ENDPOINT = os.getenv("OSS_ENDPOINT")
+BUCKET_NAME = os.getenv("OSS_BUCKET")
+ACCESS_KEY = os.getenv("OSS_ACCESS_KEY")
+SECRET_KEY = os.getenv("OSS_SECRET_KEY")
+BASE_URL = os.getenv("OSS_BASE_URL")
 
 # ========== 关键修复：region 改为 cn-beijing ==========
 cred_provider = oss.credentials.StaticCredentialsProvider(ACCESS_KEY, SECRET_KEY)
@@ -28,6 +22,19 @@ cfg.credentials_provider = cred_provider
 cfg.region = "cn-beijing"  # 这里是Region ID，不是endpoint前缀
 cfg.endpoint = ENDPOINT
 client = oss.Client(cfg)
+
+
+# ========== 上传前压图：成品图统一转 WebP q90 ==========
+# 为什么改这里：OSS 真正的计费项是「外网流出流量」（0.5 元/GB），存储只有 0.12 元/GB/月。
+# 通义万相出的是 1024x1024 PNG，单张 1.1~1.7MB；转 WebP q90 后实测 84~213KB，体积降 88~93%，
+# 外网流量同比例下降，首屏出图明显更快（移动端尤其明显）。
+# 观感依据：3 张真实成品图实测 PSNR 39.0~42.4dB；1024 图在手机上按 400~600px 显示时
+# 浏览器缩小采样会把这些差异抹掉，肉眼不可辨。q85 以下油光/焦边开始被抹平，故默认卡在 q90。
+WEBP_QUALITY = int(os.getenv("OSS_IMAGE_WEBP_QUALITY", "90"))
+# 节省不足 8% 就不换格式：小图或已高度压缩的图换 WebP 可能是负优化（体积反而更大）
+WEBP_MIN_GAIN = float(os.getenv("OSS_IMAGE_WEBP_MIN_GAIN", "0.08"))
+# method 0~6：越大压得越狠但越慢。1024 图在 method=4 约 100~200ms，相对上传耗时可忽略。
+WEBP_METHOD = int(os.getenv("OSS_IMAGE_WEBP_METHOD", "4"))
 
 
 def _pil_image():
