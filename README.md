@@ -52,8 +52,10 @@ Copy-Item frontend\web\.env.example frontend\web\.env
 
 根目录 `.env` 里：
 
-- **`TAVILY_API_KEY` 必填。** 未配置时后端在 import 阶段就会报错，进程根本起不来。
-- 至少还要配一个对话模型的 Key：`DEEPSEEK_API_KEY`（推荐）或 `CHAT_API_KEY`。
+- 至少要配一个对话模型的 Key：`DEEPSEEK_API_KEY`（推荐）或 `CHAT_API_KEY`。
+- `TAVILY_API_KEY` 可选：未配置时后端照常启动，联网搜索工具 `web_search` 会在调用时返回
+  「联网搜索未启用：缺少 TAVILY_API_KEY」的降级提示（见 `agent_tools/legacy.py::_get_tavily` 的延迟初始化），
+  不影响其他功能。
 - 其余（语音、视觉、OSS、高德 POI）都是可选项，留空只会让对应功能提示「暂未配置」，不影响启动。
 
 `frontend/web/.env` 可以整个留空：`VITE_API_BASE` 留空时走 Vite 代理。只有要用附近餐厅地图时才需要填 `VITE_AMAP_JS_KEY` 和 `VITE_AMAP_SECURITY_CODE`。
