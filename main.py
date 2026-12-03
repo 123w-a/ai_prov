@@ -217,23 +217,6 @@ def build_human_message(
             f"{'、'.join(downs)}\n"
             "请避开上述菜品和相近做法；若必须涉及其中菜品，请换做法、口味或给出明确替代品。\n"
         )
-    # 记忆检索（2026-12-02，开关默认关）：画像很长时按当前请求召回相关片段注入，
-    # 而不是全量塞进上下文。硬护栏（过敏原/疾病禁忌全量审计）在 agent.graph 层，
-    # 这里的 top_k 截断只影响提示层，两层互不替代。
-    from storage import memory_retrieval
-
-    if memory_retrieval.enabled():
-        try:
-            profile_path = Path(_PROFILE_PATH)
-            profile = json.loads(profile_path.read_text(encoding="utf-8")) if profile_path.exists() else {}
-            snippets = memory_retrieval.relevant_profile_snippets(profile, query=str(text or ""))
-            if snippets:
-                prefix_parts.append(
-                    "【画像相关记忆（按当前请求召回）】\n"
-                    + "\n".join(f"- {s}" for s in snippets) + "\n"
-                )
-        except Exception:
-            logger.debug("[memory-retrieval] profile recall failed", exc_info=True)
     if location_context:
         location_block = str(location_context).strip()
         prefix_parts.append(
