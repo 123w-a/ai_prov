@@ -14,6 +14,7 @@ from pathlib import Path
 from langchain_core.tools import tool
 
 from domain.allergen_rules import audit_allergens
+from .instrumentation import instrument_tools
 
 
 def _search_knowledge_base(query: str, *, n_results: int = 3, filter=None, transform=None):
@@ -341,6 +342,10 @@ tools = [
     fridge_gap,
     find_recipes_from_inventory,
 ]
+
+# 2026-12-03 工具调用统一封装：超时/瞬态重试/会话内缓存（策略见 instrumentation._POLICIES）。
+# 不改工具 schema；graph 层预算仍按「一次工具调用」记账，重试发生在单次调用内部。
+tools = instrument_tools(tools)
 
 __all__ = [
     "find_recipe_image",
