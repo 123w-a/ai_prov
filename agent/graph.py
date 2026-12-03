@@ -497,7 +497,16 @@ def _ensure_llms():
             rebuild_llms()
 
 
-rebuild_llms()  # 保持既有导入契约：外部会直接读取 provider/llm
+try:
+    rebuild_llms()  # 保持既有导入契约：外部会直接读取 provider/llm
+except Exception as exc:
+    # 干净环境 / CI 没有 .env 时，可选模型 Key 缺失不得让整个 agent 包 import 失败
+    # （规划 §6.2：可选 Key 缺失不得全局 fail-fast）。LLM 延迟到首次真正调用时由
+    # _ensure_llms() 重新构建；那时仍缺配置会抛出明确错误。
+    logger.warning("[agent] 模型未配置，LLM 延迟到首次调用时再构建：%s", exc)
+    provider = None
+    llm = None
+    llm_with_tools = None
 
 
 def failover_llms():

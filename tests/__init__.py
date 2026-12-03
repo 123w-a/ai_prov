@@ -3,6 +3,22 @@
 import os
 import tempfile
 
+# 模型配置用测试占位值隔离：CI / 干净环境没有 .env，而 agent.graph 在模块导入时
+# 会构建 LLM、部分用例也会实例化模型；没有配置会走 fail-fast。测试一律不调用
+# 真实模型，只需要可构造的占位配置。setdefault 不覆盖真实环境或 CI secrets。
+for _key, _value in {
+    "CHAT_API_KEY": "test-chat-key",
+    "CHAT_BASE_URL": "https://api.test.invalid/v1",
+    "CHAT_MODE_NAME": "test-chat-model",
+    "DEEPSEEK_API_KEY": "test-deepseek-key",
+    "DEEPSEEK_BASE_URL": "https://api.deepseek.com",
+    "DEEPSEEK_MODE_NAME": "deepseek-chat",
+    "MIMO_API_KEY": "test-mimo-key",
+    "MIMO_BASE_URL": "http://127.0.0.1:3050/v1",
+    "MIMO_MODE_NAME": "test-mimo-model",
+}.items():
+    os.environ.setdefault(_key, _value)
+
 # 测试进程一 import 本包就隔离运行时数据落点，避免回归用例把测试会话与假图写进
 # 前端可见的 sessions/ 与 data/dish_assets.json。产品行为不受影响，详见模块注释。
 #

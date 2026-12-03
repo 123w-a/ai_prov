@@ -342,7 +342,8 @@ class NearbyRouteTest(unittest.TestCase):
 
     def test_resolve_location_platform_mismatch_surfaces_info_and_infocode(self):
         """高德拒答时，info/infocode 必须原样出现在 warning 与 messages 里。"""
-        with patch.object(nearby_route.requests, "get", return_value=_FakeResponse(AMAP_REJECTED)) as fake:
+        with patch.object(nearby_route, "AMAP_KEY", "test-key"), \
+             patch.object(nearby_route.requests, "get", return_value=_FakeResponse(AMAP_REJECTED)) as fake:
             payload = nearby_route.resolve_location("116.3975,39.9087")
 
         data = payload["data"]
@@ -369,7 +370,8 @@ class NearbyRouteTest(unittest.TestCase):
 
     def test_resolve_location_success_reads_address_component(self):
         """成功分支：桩响应形状照官方文档（标注：这一段是桩，不是真实高德返回）。"""
-        with patch.object(nearby_route.requests, "get", return_value=_FakeResponse(AMAP_OK)):
+        with patch.object(nearby_route, "AMAP_KEY", "test-key"), \
+             patch.object(nearby_route.requests, "get", return_value=_FakeResponse(AMAP_OK)):
             payload = nearby_route.resolve_location("116.3975,39.9087")
 
         data = payload["data"]
@@ -384,7 +386,8 @@ class NearbyRouteTest(unittest.TestCase):
     def test_resolve_location_ok_but_no_address_component_is_not_success(self):
         """高德 status=1 但没有 city/district：不许报成 resolved=true。"""
         payload_ok = {"status": "1", "info": "OK", "infocode": "10000", "regeocode": {"formatted_address": ""}}
-        with patch.object(nearby_route.requests, "get", return_value=_FakeResponse(payload_ok)):
+        with patch.object(nearby_route, "AMAP_KEY", "test-key"), \
+             patch.object(nearby_route.requests, "get", return_value=_FakeResponse(payload_ok)):
             payload = nearby_route.resolve_location("0.0,0.0")
 
         data = payload["data"]
@@ -414,7 +417,8 @@ class NearbyRouteTest(unittest.TestCase):
 
     def test_resolve_location_non_json_body_reports_status_and_snippet(self):
         """HTTP 通了但不是 JSON：带出异常类型、HTTP 码与响应体片段。"""
-        with patch.object(nearby_route.requests, "get", return_value=_BadJsonResponse()):
+        with patch.object(nearby_route, "AMAP_KEY", "test-key"), \
+             patch.object(nearby_route.requests, "get", return_value=_BadJsonResponse()):
             payload = nearby_route.resolve_location("113.0,28.0")
 
         warning = payload["data"]["warning"]

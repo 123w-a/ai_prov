@@ -18,12 +18,20 @@ from infrastructure.model_name import (
 
 class ModelProviderTest(unittest.TestCase):
     def test_deepseek_uses_native_adapter(self):
-        model = get_langchain_llm("deepseek")
+        with patch.dict(
+            "infrastructure.model_name.MODEL_CONFIGS",
+            {"deepseek": {"api_key": "test-key", "base_url": "https://api.deepseek.com", "model_name": "deepseek-chat"}},
+        ):
+            model = get_langchain_llm("deepseek")
 
         self.assertIsInstance(model, ChatDeepSeek)
 
     def test_other_providers_keep_openai_compatible_adapter(self):
-        model = get_langchain_llm("gpt")
+        with patch.dict(
+            "infrastructure.model_name.MODEL_CONFIGS",
+            {"gpt": {"api_key": "test-key", "base_url": "https://api.example.com/v1", "model_name": "gpt-4o-mini"}},
+        ):
+            model = get_langchain_llm("gpt")
 
         self.assertIsInstance(model, ChatOpenAI)
         self.assertNotIsInstance(model, ChatDeepSeek)
