@@ -1,0 +1,1 @@
+# scenarios/chef：家庭饮食决策场景（从 agent/graph.py、api/routes/chat_route.py 分批搬出的场景纯函数）。
