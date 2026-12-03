@@ -35,8 +35,16 @@ jobs:
 
       # run_all.py 会把 CHEF_LOG_DIR 指到工作区 .tmp-logs，测试内部另有
       # _runtime_isolation 把会话/画像/checkpoint 重定向到临时目录。
+      # tee 保留完整日志；失败时下一步把失败用例摘要写入 check-run annotation，
+      # 便于公开仓库在未登录状态下仍能定位失败（Actions 原始日志需登录查看）。
       - name: Run backend tests
-        run: uv run python tests/run_all.py
+        run: uv run python tests/run_all.py 2>&1 | tee backend-tests.log
+
+      - name: Report backend failures
+        if: failure()
+        run: |
+          echo "::error::$(grep -E '^(ERROR|FAIL):' backend-tests.log | head -40 | tr '\n' '|')"
+          tail -60 backend-tests.log
 
   frontend:
     name: frontend lint + build
