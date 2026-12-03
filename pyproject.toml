@@ -26,3 +26,10 @@ dependencies = [
 url = "https://pypi.org/simple"
 default = true
 
+# 测试口径（分析 §2.6 / §5 #7）：仓库测试为 unittest 风格（入口 tests/run_all.py），
+# pytest 完全兼容；此处补配置使 `python -m pytest` 与 `tests/run_all.py` 等价，
+# 避免命令漂移。不新增依赖——未安装 pytest 时现有 unittest 入口不受影响。
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+
