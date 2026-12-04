@@ -33,18 +33,27 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
-      # run_all.py 会把 CHEF_LOG_DIR 指到工作区 .tmp-logs，测试内部另有
-      # _runtime_isolation 把会话/画像/checkpoint 重定向到临时目录。
-      # tee 保留完整日志；失败时下一步把失败用例摘要写入 check-run annotation，
-      # 便于公开仓库在未登录状态下仍能定位失败（Actions 原始日志需登录查看）。
       - name: Run backend tests
-        run: uv run python tests/run_all.py 2>&1 | tee backend-tests.log
+        id: backend-tests
+        # Explicit Bash enables pipefail so tee cannot hide a failing test run.
+        shell: bash
+        env:
+          CHEF_LOG_DIR: ${{ runner.temp }}/chef-logs
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: uv run --no-sync python tests/run_all.py 2>&1 | tee "$RUNNER_TEMP/backend-tests.log"
 
       - name: Report backend failures
-        if: failure()
+        if: failure() && steps.backend-tests.outcome == 'failure'
         run: |
-          echo "::error::$(grep -E '^(ERROR|FAIL):' backend-tests.log | head -40 | tr '\n' '|')"
-          tail -60 backend-tests.log
+          log="$RUNNER_TEMP/backend-tests.log"
+          if [ -f "$log" ]; then
+            summary="$(awk '/^(ERROR|FAIL):/ { print; if (++count == 40) exit }' "$log")"
+            echo "::error::$(printf '%s' "${summary:-Backend test command failed; see job log.}" | tr '\n' '|')"
+            tail -60 "$log"
+          fi
+
+      - name: Check import boundaries
+        run: uv run --no-sync lint-imports --no-cache
 
   frontend:
     name: frontend lint + build
@@ -76,11 +85,12 @@ jobs:
 
       # build 内含 tsc --noEmit（类型检查）+ vite build。
       - name: Build
-        run: npm run build
+        run: npm run build -- --outDir "$RUNNER_TEMP/web-dist"
 
-  # 说明（首跑前必读）：
-  # 1. 本工作流尚未在 GitHub 上实际执行过（本地未推送），首跑可能因 Linux 路径或
-  #    依赖差异失败；失败时按日志调整，不要用 continue-on-error 掩盖。
-  # 2. 需要真实模型、真实索引的检查不在此处；对应脚本见
-  #    benchmarks/run_baseline.py --offline（可离线跑）与手册第 4/5 节。
-  # 3. 后端库如用到 Windows 专属行为，应在 issue 里记录并单独开 Windows runner。
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run browser baseline tests
+        env:
+          CHEF_VITE_CACHE_DIR: ${{ runner.temp }}/chef-vite-cache
+        run: npm run e2e -- --output "$RUNNER_TEMP/playwright-results"

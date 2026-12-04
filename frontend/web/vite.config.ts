@@ -8,7 +8,7 @@ const entry = (name: string) => fileURLToPath(new URL(name, import.meta.url))
 // 前端开发服务器：端口 5178，/api 请求代理到后端 8010（开发时无需处理跨域）
 export default defineConfig({
   plugins: [react()],
-  cacheDir: '.vite-cache',
+  cacheDir: process.env.CHEF_VITE_CACHE_DIR || '.vite-cache',
   // 此前没有 build 配置，vite 默认只打包 index.html —— dist 里 100% 是旧前端，
   // 新前端（next.html → TonightApp/Result/tonight.css）只在 dev server 上存在。
   // 注意：tonight.css 只能从 next.html 这条链到达，所以漏掉这个入口时，
