@@ -1,6 +1,7 @@
 """P0 双闭环回归：拍照清点（视觉解析/端点）+ 用餐反馈（纯函数/端点/周报集成）。"""
 
 import json
+import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -99,10 +100,11 @@ class FeedbackTipsTest(unittest.TestCase):
 class FeedbackEndpointTest(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
-        self.path = Path(__file__).with_name(".feedback-test.json")
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self._tmp.name) / ".feedback-test.json"
 
     def tearDown(self):
-        self.path.unlink(missing_ok=True)
+        self._tmp.cleanup()
 
     def test_save_and_invalid_rating(self):
         with patch.object(reports_route, "_FEEDBACK_LOG", self.path):
@@ -119,7 +121,7 @@ class FeedbackEndpointTest(unittest.TestCase):
     def test_weekly_report_includes_feedback_summary(self):
         # 周报在「近 7 天无饮食记录」时会提前返回 has_data=False，不带 feedback_summary。
         # 这里显式给一份带今天记录的 meals 夹具，让用例自包含，不再依赖仓库里的运行数据。
-        meals = Path(__file__).with_name(".meals-test.json")
+        meals = Path(self._tmp.name) / ".meals-test.json"
         meals.write_text(
             json.dumps(
                 [{
@@ -132,13 +134,10 @@ class FeedbackEndpointTest(unittest.TestCase):
             ),
             encoding="utf-8",
         )
-        try:
-            with patch.object(reports_route, "_FEEDBACK_LOG", self.path), \
-                    patch.object(reports_route, "_MEALS", meals):
-                self.client.post("/api/reports/feedback", json={"dish": "清蒸鱼", "rating": 5, "tags": ["好吃"]})
-                resp = self.client.get("/api/reports/weekly")
-        finally:
-            meals.unlink(missing_ok=True)
+        with patch.object(reports_route, "_FEEDBACK_LOG", self.path), \
+                patch.object(reports_route, "_MEALS", meals):
+            self.client.post("/api/reports/feedback", json={"dish": "清蒸鱼", "rating": 5, "tags": ["好吃"]})
+            resp = self.client.get("/api/reports/weekly")
 
         self.assertEqual(resp.status_code, 200)
         payload = resp.json()

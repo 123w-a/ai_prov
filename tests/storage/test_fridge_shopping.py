@@ -1,6 +1,7 @@
 """冰箱库存的确定性回归测试。"""
 
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -10,12 +11,10 @@ from api.routes import fridge_route
 
 class FridgeInventoryTest(unittest.TestCase):
     def run_with_test_file(self, callback):
-        path = Path(__file__).with_name(".fridge-test.json")
-        try:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".fridge-test.json"
             with patch.object(fridge_route, "_FILE", path):
                 return callback(path)
-        finally:
-            path.unlink(missing_ok=True)
 
     def test_set_add_get_preserves_and_deduplicates_items(self):
         def exercise(path):

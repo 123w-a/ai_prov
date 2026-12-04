@@ -1,6 +1,7 @@
 """Agent 轨迹观测的确定性回归测试（真实 trace 文件一律打 patch 隔离）。"""
 
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -10,13 +11,14 @@ from agent import trace as agent_trace
 
 class AgentTraceTest(unittest.TestCase):
     def setUp(self):
-        self.path = Path(__file__).with_name(".agent-trace-test.jsonl")
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self._tmp.name) / ".agent-trace-test.jsonl"
         self.patcher = patch.object(agent_trace, "_FILE", self.path)
         self.patcher.start()
 
     def tearDown(self):
         self.patcher.stop()
-        self.path.unlink(missing_ok=True)
+        self._tmp.cleanup()
 
     def test_decorator_records_node_cost_and_passes_result(self):
         @agent_trace.trace_node("chef_think")
@@ -35,7 +37,7 @@ class AgentTraceTest(unittest.TestCase):
         self.assertIn("ts", record)
 
     def test_append_failure_is_silent_for_caller(self):
-        blocker = Path(__file__).with_name(".agent-trace-block")
+        blocker = Path(self._tmp.name) / ".agent-trace-block"
         target = blocker / "x.jsonl"
 
         try:
@@ -142,13 +144,14 @@ class AgentTraceV2Test(unittest.TestCase):
     """P3a：异常分支也要有结束轨迹；原异常必须原样传播。"""
 
     def setUp(self):
-        self.path = Path(__file__).with_name(".agent-trace-test.jsonl")
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self._tmp.name) / ".agent-trace-test.jsonl"
         self.patcher = patch.object(agent_trace, "_FILE", self.path)
         self.patcher.start()
 
     def tearDown(self):
         self.patcher.stop()
-        self.path.unlink(missing_ok=True)
+        self._tmp.cleanup()
 
     def _last_record(self) -> dict:
         return json.loads(self.path.read_text(encoding="utf-8").splitlines()[-1])
@@ -207,7 +210,7 @@ class AgentTraceV2Test(unittest.TestCase):
 
     def test_write_failure_increments_memory_counter_only(self):
         """日志不可写：只增内存计数，不抛错、不递归写同一个故障日志。"""
-        blocker = Path(__file__).with_name(".agent-trace-block2")
+        blocker = Path(self._tmp.name) / ".agent-trace-block2"
         target = blocker / "x.jsonl"
         before = agent_trace.write_failures()
 
@@ -277,13 +280,14 @@ class UsageCaliberTest(unittest.TestCase):
     """P4：用量口径拆分——calls 是"含 usage 的块数"，不是模型请求次数。"""
 
     def setUp(self):
-        self.path = Path(__file__).with_name(".usage-caliber-test.jsonl")
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self._tmp.name) / ".usage-caliber-test.jsonl"
         self.patcher = patch.object(agent_trace, "_USAGE_FILE", self.path)
         self.patcher.start()
 
     def tearDown(self):
         self.patcher.stop()
-        self.path.unlink(missing_ok=True)
+        self._tmp.cleanup()
 
     @staticmethod
     def _chunk(input_tokens=None, output_tokens=None, cached=None):

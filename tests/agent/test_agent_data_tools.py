@@ -1,6 +1,7 @@
 """Agent 数据查询工具的确定性回归测试。"""
 
 import json
+import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -52,13 +53,11 @@ class AgentDataToolsTest(unittest.TestCase):
         self.assertFalse(tomato_egg["ready_to_cook"])
 
     def test_find_recipes_from_inventory_reads_saved_fridge_when_text_empty(self):
-        path = Path(__file__).with_name(".agent-fridge-reverse-test.json")
-        path.write_text(json.dumps({"items": ["番茄", "鸡蛋"]}, ensure_ascii=False), encoding="utf-8")
-        try:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".agent-fridge-reverse-test.json"
+            path.write_text(json.dumps({"items": ["番茄", "鸡蛋"]}, ensure_ascii=False), encoding="utf-8")
             with patch.object(fridge_route, "_FILE", path):
                 payload = json.loads(find_recipes_from_inventory.func())
-        finally:
-            path.unlink(missing_ok=True)
 
         self.assertEqual(payload["owned"], ["番茄", "鸡蛋"])
         self.assertTrue(any(item["recipe_name"] == "番茄炒蛋" for item in payload["matches"]))
@@ -83,13 +82,11 @@ class AgentDataToolsTest(unittest.TestCase):
         self.assertIn("暂无记录", payload["note"])
 
     def test_fridge_tool_lists_recorded_items(self):
-        path = Path(__file__).with_name(".agent-fridge-test.json")
-        path.write_text(json.dumps({"items": ["鸡蛋", "西兰花"]}, ensure_ascii=False), encoding="utf-8")
-        try:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".agent-fridge-test.json"
+            path.write_text(json.dumps({"items": ["鸡蛋", "西兰花"]}, ensure_ascii=False), encoding="utf-8")
             with patch.object(fridge_route, "_FILE", path):
                 payload = json.loads(query_fridge_inventory.func())
-        finally:
-            path.unlink(missing_ok=True)
 
         self.assertEqual(payload["items"], ["鸡蛋", "西兰花"])
 
@@ -101,7 +98,6 @@ class AgentDataToolsTest(unittest.TestCase):
         self.assertIn("还没有饮食记录", payload["note"])
 
     def test_weekly_tool_briefs_dishes_trends_and_tips(self):
-        path = Path(__file__).with_name(".agent-meals-test.json")
         now = datetime.now()
         ts = lambda days_ago: (now - timedelta(days=days_ago)).isoformat(timespec="seconds")
         records = [
@@ -112,12 +108,11 @@ class AgentDataToolsTest(unittest.TestCase):
             {"ts": ts(0), "session": "s1", "dish": "青椒肉丝",
              "lights": ["糖:green"], "guardrails": 0},
         ]
-        path.write_text(json.dumps(records, ensure_ascii=False), encoding="utf-8")
-        try:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".agent-meals-test.json"
+            path.write_text(json.dumps(records, ensure_ascii=False), encoding="utf-8")
             with patch.object(reports_route, "_MEALS", path):
                 payload = json.loads(query_weekly_report.func())
-        finally:
-            path.unlink(missing_ok=True)
 
         self.assertTrue(payload["has_data"])
         self.assertEqual(payload["meals"], 3)

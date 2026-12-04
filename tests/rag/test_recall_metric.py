@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -59,12 +60,10 @@ class RecallMetricTest(unittest.TestCase):
 
     def test_index_ready_false_for_missing_or_empty(self):
         self.assertFalse(index_ready(Path(__file__).with_name(".no-such-index")))
-        empty = Path(__file__).with_name(".empty-index-dir")
-        empty.mkdir(exist_ok=True)
-        try:
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = Path(tmp) / ".empty-index-dir"
+            empty.mkdir()
             self.assertFalse(index_ready(empty))
-        finally:
-            empty.rmdir()
 
 
 class MetricSemanticsTest(unittest.TestCase):
