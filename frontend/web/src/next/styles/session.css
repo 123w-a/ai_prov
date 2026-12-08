@@ -78,8 +78,13 @@
   color: var(--ink-faint);
 }
 
+/* 2026-12-07 精简：错误提示加淡色背景包裹，不再裸露纯红文字——
+   与整体柔和暖调风格统一，不抢注意力但可读。 */
 .sr-err {
   color: var(--bad);
+  background: var(--bad-soft);
+  border-radius: var(--radius);
+  padding: 6px 10px;
 }
 
 .sr-list {

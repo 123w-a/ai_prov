@@ -17,8 +17,11 @@
 
 .nutri {
   margin: 6px 0 4px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
+  padding: 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--surface-line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-lift);
 }
 
 .nutri-head {
@@ -32,9 +35,8 @@
   margin: 0;
   font-family: var(--serif);
   font-size: 14px;
-  font-weight: 400;
-  font-synthesis: none;
-  -webkit-text-stroke: 0.35px currentColor;
+  font-weight: 700;
+  font-synthesis: weight;
   color: var(--ink);
   letter-spacing: 0.02em;
 }
@@ -93,13 +95,13 @@
   color: var(--ink-soft);
 }
 
-/* 含量是行主角：衬线 + 弱描边（与旧版大数值同一家族，只是降一档适配右列）。 */
+/* 含量是行主角：衬线粗体（借鉴 CookHero——数值是这张表的主角）。 */
 .nutri-value {
   text-align: right;
   font-family: var(--serif);
   font-size: 15.5px;
-  font-synthesis: none;
-  -webkit-text-stroke: 0.3px currentColor;
+  font-weight: 700;
+  font-synthesis: weight;
   color: var(--accent-ink);
   white-space: nowrap;
 }
@@ -107,22 +109,62 @@
 .nutri-unit {
   font-size: 11px;
   color: var(--ink-faint);
-  -webkit-text-stroke: 0;
 }
 
+/* NRV% 进度条（借鉴 CookHero 营养可视化）：一眼看出占每日参考值几成。
+ * 条宽 = min(pct, 100)%，颜色按档位变（绿→黄→橙→红）。
+ * 文字百分比叠在条上，不随条宽截断。 */
 .nutri-pct {
   padding-right: 0;
   text-align: right;
-  font-size: 12.5px;
+}
+
+.nutri-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 72px;
+  height: 16px;
+}
+
+.nutri-bar-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  min-width: 2px;
+  transition: width 200ms ease;
+}
+
+.nutri-bar-text {
+  position: relative;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink-soft);
   white-space: nowrap;
 }
+
+/* 红黄绿灯（借鉴 CookHero）：钠/脂肪 >60% 红 / 30-60% 黄 / <30% 绿。
+ * 小圆点跟在营养素名后面，不抢数值的注意力。 */
+.nutri-light {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-left: 5px;
+  vertical-align: middle;
+}
+
+.nutri-light-green { background: var(--green); }
+.nutri-light-yellow { background: var(--yellow); }
+.nutri-light-red { background: var(--red); }
 
 /* 没查到的那一行：含量落回正文级、退到最弱色，百分比照写「—」。
    特意不用红色——缺数据不是错误，红色会把"没收录"说成"出问题了"。 */
 .nutri-row[data-unknown='true'] .nutri-value {
   font-size: 13px;
-  -webkit-text-stroke: 0;
+  font-weight: 400;
   color: var(--ink-faint);
   white-space: normal;
 }

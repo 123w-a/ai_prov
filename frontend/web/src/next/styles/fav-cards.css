@@ -41,11 +41,10 @@
      这里取 32 与四房一致——把 37.4 直接落下去会让收藏页的门牌比其它三间房
      显眼一档，那是"照稿"变成"照一页稿"。差 5.4px 记在报告的逐条里。 */
   font-size: clamp(24px, 4vw, 32px);
-  font-weight: 400;
+  font-weight: 700;
   line-height: 1;
   color: var(--ink);
   margin: 0 0 6px;
-  -webkit-text-stroke: var(--stroke-h2);
 }
 
 /* 星形：稿 bbox x304..337 / y104..136，左缘 270.35 CSS、顶缘 92.49 CSS。
@@ -285,22 +284,14 @@
   color: var(--ink-faint);
 }
 
-/* ── 页底：细横线 + 中央花章 ─────────────────────────────────────────────
- * 稿实测：细横线 y961..962（2 稿px → 1 CSS），从内容区左边界起贯穿到右栏右缘；
- * 中央花章约 32×27 稿px，压在线上、取内容区中点（稿 x904 → 803.9 CSS）。
- * 花章用项目既有语汇 --leaf-seal（tokens.css 里的四瓣花 data-URI；周报房
- * panels.css 的 .wk::after 就是"左右细横线 + 中央花章"同一套），不新切图。
- *
- * ⚠ 稿的页头下方（y187..201）我也扫过：那里**只有极淡的纸纹**（前景峰 9/62），
- *   没有任何横线或花章。所以本页只做页底这一条，不做页头那条——
- *   上一轮报告里的"页头细横线+中央花章"是不存在的元素。 */
+/* ── 页底：细横线两段 ───────────────────────────────────────────────
+ * 旧版中央压花章（--leaf-seal），现已移除——装饰从简。 */
 .fv-footline {
   margin-top: 26px;
   height: 18px;
   background:
     linear-gradient(var(--line-strong), var(--line-strong)) no-repeat left center / calc(50% - 18px) 1px,
-    linear-gradient(var(--line-strong), var(--line-strong)) no-repeat right center / calc(50% - 18px) 1px,
-    var(--leaf-seal) no-repeat center / 18px 18px;
+    linear-gradient(var(--line-strong), var(--line-strong)) no-repeat right center / calc(50% - 18px) 1px;
 }
 
 /* 与稿差异的如实说明（不是装饰，也不是数据；放在页底、字号最小）。 */

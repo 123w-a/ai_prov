@@ -33,10 +33,9 @@
   padding-left: 22.2px;
   font-family: var(--serif);
   font-size: clamp(24px, 4vw, 32px);
-  font-weight: 400;
+  font-weight: 700;
   color: var(--ink);
   margin: 0 0 6px;
-  -webkit-text-stroke: var(--stroke-h2);
 }
 
 .sv-sub {

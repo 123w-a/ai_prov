@@ -5,26 +5,14 @@
 html,
 body {
   margin: 0;
-  /* ── 地板（2026-10-01 解冻 → 2026-10-04 第二轮 → 2026-10-10 第四轮）──
-   * 2026-10-10 用户裁决「网格彻底去掉」：三层里撤掉 --grid，只剩
-   *   ① --paper  纸纹，最上，0.035 不透明度的噪点（保留：纸的质感，不是格子）
-   *   ② --room-wash 房间底光，最下，**半透明**
-   * 最底下是 background-color 的 --bg-deep。
-   *
-   * 这是对 10-08「根本没有页面背景」的一次方向修正，依据是设计稿
-   * ask-expect.png 的像素实测：稿的页纸底 rgb(248,242,234) 是**均匀纸面**，
-   * 采样点上没有格子线；稿的"背景感"由**叶饰**（右上大枝、左下大丛）承担，
-   * 不由网格承担。10-08 那轮把网格从 3.5% 加到 8.5% 再 11%，是把"背景"
-   * 误解成了"格子"。
-   *
-   * ⚠️ background-image / -attachment / -size 三个值列**必须同步增减**：
-   * 注释里记着的旧坑是层数与值数不匹配时整列回落（漏一个 size 会让下一层
-   * 掉回 120px 瓦片）。撤掉 --grid 后由 4 层变 2 层（--grid 本身是两层渐变）。 */
-  background-color: var(--bg-deep);
-  background-image: var(--paper), var(--room-wash);
-  background-attachment: fixed, fixed;
-  /* 两个尺寸值对应两层：纸纹 120px、wash 铺满。 */
-  background-size: 120px 120px, cover;
+  /* ── 背景：暖米白 + 一层极淡纸纹 ──────────────────────────
+   * 纵深交给内容卡片的阴影，不靠 CSS 背景图层堆叠。
+   * 旧版叠了纸纹 + 底光 + 网格三层，四轮迭代都没解决"单调"——
+   * 根因是背景不该由 CSS 层制造，而该由卡片阴影与留白制造。 */
+  background-color: var(--bg);
+  background-image: var(--paper);
+  background-attachment: fixed;
+  background-size: 120px 120px;
   color: var(--ink);
   font-family: var(--sans);
   -webkit-font-smoothing: antialiased;
@@ -230,13 +218,15 @@ body {
    *   带内墨量     稿 23.7%             |  实拍 16.4%              ← 笔画细 45%
    *   行带高度相同而墨量差 45% ⇒ 差的是**笔画粗细**，不是字号（字号这条已排除）。
    * stroke 0.5 → 0.8px 即按这个比例补：SimSun 无粗体档、font-synthesis:none 又
-   * 挡掉合成粗体，能加粗细的只剩 text-stroke 这一条路。 */
+   * 挡掉合成粗体，能加粗细的只剩 text-stroke 这一条路。
+   *
+   * 2026-12-08：本轮改用真粗体档，text-stroke 已撤。`font-synthesis` 同时从 none
+   * 改成 weight——否则在没装 Noto Serif SC 的机器上 700 会静默失效（见 tokens.css
+   * 的「两头不靠」说明）。 */
   font-family: var(--serif);
   font-size: clamp(24px, 3.4vw, 34px);
-  font-weight: 400;
-  font-synthesis: none;
-  /* 2026-10-10 第六轮：0.5 → 0.8px（依据见上，稿的笔画比本实现粗约 45%）。 */
-  -webkit-text-stroke: 0.8px currentColor;
+  font-weight: 700;
+  font-synthesis: weight;
   line-height: 1.24;
   /* 中文不该吃西文的负字距：-0.025em 是给拉丁大标题收紧用的，落到汉字上
    * 会让笔画彼此相碰（40px 时尤其明显）。汉字取微正字距，读起来才透气。 */
@@ -470,9 +460,8 @@ body {
   margin: 0;
   font-family: var(--serif);
   font-size: 16.5px;
-  font-weight: 400;
-  font-synthesis: none;
-  -webkit-text-stroke: 0.35px currentColor;
+  font-weight: 700;
+  font-synthesis: weight;
   line-height: 1.65;
   color: var(--ink);
 }

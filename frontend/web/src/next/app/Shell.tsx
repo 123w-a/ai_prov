@@ -55,7 +55,12 @@ const ROOM_LABEL: Record<RoomId, string> = {
  *
  *  取舍（诚实记）：位图把颜色也一起切死了（浅陶一档），稿里当前项图标会再加深；
  *  这里做不到，选中态仍由 .shell-tab.is-on 的整行浅陶块承担。
- *  类名直接用房间 id 拼（.shell-tab-i-${id}），不再需要一张常量映射表。 */
+ *  类名直接用房间 id 拼（.shell-tab-i-${id}），不再需要一张常量映射表。
+ *
+ *  ⚠️ 2026-12-08 恢复记录：12-07 曾换回 `<Icon name={ROOM_ICON[id]}>`（线性单色
+ *  SVG，utensils / person / chart / star / doc）。已回退到本版——那一换是视觉降级
+ *  （丢掉双色档）、与同页其余五房的位图资产风格割裂，且让 nav-*.png 十张图变成
+ *  无引用孤儿文件。详见 styles/rail.css 的同名记录。 */
 
 /** 从 hash 认房间。认不出（空、写错、手改过）一律回今晚——
  *  宁可把用户放回主面，也不要把他放进一个不存在的房间。 */
@@ -86,23 +91,9 @@ export default function Shell({
   const [writeBusy, setWriteBusy] = useState(false)
   const [writeErr, setWriteErr] = useState<string | null>(null)
 
-  // 不再解构 activeName：竖栏补密后成员名单直接列出并标出当前那位，
-  // 「当前是谁」由 family.active_id 现算，多留一个派生量只会多一处可能不同步的名字。
-  // readError 只往档案房传：那里是"读不到"最该说清原因的界面（竖栏只有一行位置，
-  // 而且它已由兜底文案「还没有读出来」如实表达）。
   const { family, applyFamily, readError } = useHousehold()
   const facts = familyFacts(family)
 
-  /**
-   * 三个写动作共用的收口。
-   *
-   * 后端每个写端点都返回**整份**新 family，所以直接 applyFamily 用它，
-   * 不另发一次 GET：重拉既多一次往返，又会在"后端已写、GET 未回"的窗口里显示旧档案。
-   *
-   * 成功之后仍然广播一次：本组件的实例已经由 applyFamily 更新了，但起手页有它自己的
-   * useHousehold 实例——改了成员名字而不广播，那边会一直显示旧名字。
-   * 等待页用的是 live:false 快照，它**不会**跟着变，这正是要的（那一轮绑定启动时的档案）。
-   */
   const runWrite = async (fn: () => Promise<FamilyData>) => {
     if (writeBusy) return
     setWriteBusy(true)

@@ -105,33 +105,18 @@
   padding: 40px 16.1px 48px var(--content-pad, 28px);
 }
 
-/* ── 四角裁切标记（从 .tn::before 迁来，改为四房共享）──────────────────
-   语汇与首屏书写面、结果页照片上的标记同族：它把整页框成一张开版图纸。
-   定位仍反推到**视口**边缘而不是内容列边缘——预期图里这四个角落在视口四角，
-   比 1010px 的内容列还外约 35px。
-
-   迁到 .shell-room 之后，原来那个 top:-39px 的魔法数可以去掉：它当初是为了
-   盖过导航条（实测约 73px 高），而本层起点本来就在导航之下。少一处依赖外部
-   高度的硬编码。
-
-   纯伪元素，不进无障碍树、不占布局。 */
+/* ── 页面顶线（简化版）──────────────────────────────────────────────────
+ * 旧版四角裁切标记（8 层渐变画 4 个角）已移除——装饰从简。
+ * 只留一条顶线收束页面框架，与内容区自然分界。 */
 .shell-room::before {
   content: '';
   position: absolute;
-  left: calc(50% - 50vw + 22px);
-  right: calc(50% - 50vw + 22px);
+  left: 0;
+  right: 0;
   top: 0;
-  bottom: 0;
+  height: 1px;
+  background: var(--line);
   pointer-events: none;
-  background:
-    linear-gradient(var(--line), var(--line)) left top / 20px 1px no-repeat,
-    linear-gradient(var(--line), var(--line)) left top / 1px 20px no-repeat,
-    linear-gradient(var(--line), var(--line)) right top / 20px 1px no-repeat,
-    linear-gradient(var(--line), var(--line)) right top / 1px 20px no-repeat,
-    linear-gradient(var(--line), var(--line)) left bottom / 20px 1px no-repeat,
-    linear-gradient(var(--line), var(--line)) left bottom / 1px 20px no-repeat,
-    linear-gradient(var(--line), var(--line)) right bottom / 20px 1px no-repeat,
-    linear-gradient(var(--line), var(--line)) right bottom / 1px 20px no-repeat;
 }
 
 /* ── 页脚收束 ────────────────────────────────────────────────────────

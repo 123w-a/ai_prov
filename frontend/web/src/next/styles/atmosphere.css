@@ -40,9 +40,15 @@
 }
 
 /* 42em 只属于**正文段落**。栏内其它块（营养表、步骤卡、用料）用满列宽。
-   护栏从"整栏"缩到"正文"，是这一轮减少右侧空洞的关键一步。 */
+   护栏从"整栏"缩到"正文"，是这一轮减少右侧空洞的关键一步。
+   2026-12-06：正文段落恢复 42em 行宽限制——此前撤掉后正文一行拉到 50+ 字，
+   读起来发累。容器本身不限制（max-width: none），只限 prose 段落。 */
 .result-main {
   max-width: none;
+}
+
+.result-main .prose {
+  max-width: 42em;
 }
 
 .dish-intro {
@@ -65,11 +71,13 @@
 
 /* ══ 二、功能色：记号，不是色块 ══════════════════════════════════════ */
 
-/* 右栏每段一根左色标（2px），色随段的性质变：
+/* 右栏每段：左色标 + 段标题淡底色。色随段的性质变：
    关键=陶土 / 成员=靛紫 / 注意=警示黄 / 依据=蓝灰。
-   用局部 --tone 变量驱动，四段共用一条规则，段自己只声明颜色。 */
+   底色用 -soft 档（极低饱和），只让标题行有色调、不铺满整段——
+   功能色从"2px 标记"扩展到"标题行底色"，一眼可辨。 */
 .rail-sect {
   --tone: var(--accent-line);
+  --tone-soft: var(--accent-soft);
   position: relative;
   padding-left: 11px;
 }
@@ -87,28 +95,33 @@
 
 .rail-sect[data-sect='key'] {
   --tone: var(--accent);
+  --tone-soft: var(--accent-soft);
 }
 
 .rail-sect[data-sect='member'] {
   --tone: var(--tone-member);
+  --tone-soft: var(--tone-member-soft);
 }
 
 .rail-sect[data-sect='notice'] {
   --tone: var(--warn);
+  --tone-soft: var(--warn-soft);
 }
 
 .rail-sect[data-sect='evidence'] {
   --tone: var(--tone-source);
+  --tone-soft: var(--tone-source-soft);
 }
 
-/* 标题跟随段色——但只在有确定功能的段上；「这次搭配的关键」保持墨色，
-   它是导读不是数据，给它上色会与菜名抢第一眼。 */
-.rail-sect[data-sect='member'] .rail-title {
-  color: var(--tone-member);
-}
-
-.rail-sect[data-sect='evidence'] .rail-title {
-  color: var(--tone-source);
+/* 段标题走功能色 + 淡底色——比纯文字色更可见，又不至于铺成色块。 */
+.rail-sect .rail-title {
+  color: var(--tone);
+  background: var(--tone-soft);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* 成员判词徽章改走靛紫（原来跟全局 accent 陶土，与菜名同色、分不出是"人的信息"） */

@@ -59,6 +59,52 @@ const SEX_LABEL: Record<string, string> = { male: '男', female: '女', other: '
 const TODO = '待补'
 
 /**
+ * 本周饮食建议（借鉴 Health Butler 的家庭健康数据驱动推荐）。
+ *
+ * 纯前端推导——不调用 API、不编造数据。只根据成员已登记的条件/过敏原/
+ * 医嘱限制生成一句可执行的注意事项。没有任何条件就返回 null（不画空块）。
+ *
+ * 每条建议都是"从档案事实出发的一句话"——不是 AI 生成的，是规则翻译。
+ * 规则表覆盖常见慢病与过敏原，认不出的条件原样列出让用户自己判断。
+ */
+function weeklyAdvice(m: FamilyData['members'][number]): string | null {
+  const p = m.profile
+  const conditions = (p.conditions ?? []).filter((c) => c.trim())
+  const allergens = (p.allergens ?? []).filter((a) => a.trim())
+  const restricts = (p.restricts ?? []).filter((r) => r.trim())
+  if (conditions.length === 0 && allergens.length === 0 && restricts.length === 0) return null
+
+  const tips: string[] = []
+
+  // 慢病规则表：条件关键词 → 饮食注意
+  const CONDITION_TIPS: Array<[RegExp, string]> = [
+    [/高血压|血压高/, '本周控盐：每餐盐不超过 5g，少吃腌制食品与加工肉'],
+    [/糖尿病|血糖高/, '本周控糖：主食粗细搭配，水果选低 GI 且限量'],
+    [/高血脂|血脂高/, '本周控脂：少油炸，多蒸煮，瘦肉选禽类'],
+    [/痛风|尿酸高/, '本周限嘌呤：少内脏/海鲜/浓汤，多饮水'],
+    [/孕/, '本周注意：叶酸补充继续，忌生食，适量补铁补钙'],
+    [/肾/, '本周限蛋白限钠：遵医嘱控制蛋白质摄入，少盐'],
+    [/乳糖/, '本周选无乳糖奶制品或补钙剂替代'],
+  ]
+
+  for (const cond of conditions) {
+    const matched = CONDITION_TIPS.find(([re]) => re.test(cond))
+    if (matched) tips.push(matched[1])
+    else tips.push(`「${cond}」：建议咨询医生后制定本周饮食方案`)
+  }
+
+  if (allergens.length > 0) {
+    tips.push(`本周严格避开过敏原：${allergens.join('、')}`)
+  }
+
+  if (restricts.length > 0) {
+    tips.push(`医嘱限制：${restricts.join('、')}`)
+  }
+
+  return tips.length > 0 ? tips.join('；') : null
+}
+
+/**
  * 右栏四个环的维度与显示名（2026-10-18）。
  *
  * 原稿是「蛋白质 / 碳水化合物 / 脂肪 / 维生素」，但后端给不出这四个达成率：
@@ -661,6 +707,18 @@ export function ProfileView({
                       ))}
                     </dl>
                   )}
+                  {/* 本周饮食建议（借鉴 Health Butler）：从成员的慢病/过敏原
+                      纯前端推导一句可执行的注意事项，不调 API、不编造。 */}
+                  {(() => {
+                    const advice = weeklyAdvice(m)
+                    if (!advice) return null
+                    return (
+                      <div className="pf-advice" role="note">
+                        <span className="pf-advice-h">本周饮食建议</span>
+                        <span className="pf-advice-body">{advice}</span>
+                      </div>
+                    )
+                  })()}
                 </>
               )}
             </li>

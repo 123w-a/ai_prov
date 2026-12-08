@@ -38,23 +38,13 @@ function WaitHead() {
   return (
     <header className="wait-head">
       <span className="wait-head-l">
-        {/* 印章图形复用 tokens 的品牌 mark（碗 + 叶），用 mask 取形状、填 seal-ink：
-            稿里那枚章与此前的品牌图形是同一枚，不该再画第二版。 */}
+        {/* 印章：陶土色圆点，简洁标记。 */}
         <span className="wait-seal" aria-hidden="true" />
         <span className="wait-brand">小膳管家</span>
         <span className="wait-head-div" aria-hidden="true" />
         <span className="wait-head-note">家庭膳食规划</span>
       </span>
       <span className="wait-head-tag">用家里的食材 · 做更合适的饭</span>
-      {/* 稿右上角那幅装饰（茶碗+热气+远山+叶+朱砂印）：纯装饰，且是绝对定位浮层，
-          不占位不推挤，页眉与后续每块几何零位移。落点见 wait.css 的 .wait-decor。 */}
-      <img
-        className="wait-decor"
-        src="/assets/hero/wait-decor.png"
-        alt=""
-        aria-hidden="true"
-        draggable={false}
-      />
     </header>
   )
 }

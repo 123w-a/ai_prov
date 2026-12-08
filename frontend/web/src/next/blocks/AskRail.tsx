@@ -58,10 +58,8 @@ export function AskRail({
       {/* 读失败那一块放最后：它不是内容，是"上面缺了哪一块、为什么"的交代。
           文案里的"正在自动重读"与 useFirstScreen 的退避循环是同一件事，不夸大。 */}
       {readErr && (
-        <section className="fs-block" data-block="readerr">
-          <h3 className="fs-title">有数据没读出来</h3>
-          <p className="fs-note">{readErr}</p>
-          <p className="fs-note">已按退避自动重读，读到就会显示在这里。</p>
+        <section className="fs-block fs-block-readerr" data-block="readerr">
+          <p className="fs-note">部分数据暂不可用，正在自动重读…</p>
         </section>
       )}
     </aside>

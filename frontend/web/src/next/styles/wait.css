@@ -74,37 +74,22 @@
   min-width: 0;
 }
 
-/* 印章：朱砂实底圆 + 品牌图形（tokens 的 --brand-mark，与左侧竖栏同一枚）。
- * 用 mask 取形状、填 seal-ink 反白——**不复用 --brand-mark 本身**：它自带陶土色，
- * 直接铺上去会变成"浅陶碗压在红圆上"，而稿里是白图形。
- * 36px 是稿实测（x78..116、y18..55 都是 36）。 */
+/* 印章：陶土色圆点，简洁标记——不用 SVG 品牌图形。 */
 .wait-seal {
   flex: none;
-  position: relative;
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: var(--seal);
+  background: var(--accent);
 }
 
-.wait-seal::after {
-  content: '';
-  position: absolute;
-  inset: 5px;
-  background: var(--seal-ink);
-  -webkit-mask: var(--brand-mark) no-repeat center / contain;
-  mask: var(--brand-mark) no-repeat center / contain;
-}
-
-/* 品牌名 24px 衬线。稿实测 92px 宽 / 4 字 = 23px 一字。
- * 与竖栏品牌同族：这一页的页眉读作"品牌 + 房名"，不是第二个导航。 */
+/* 品牌名 24px 衬线粗体。 */
 .wait-brand {
   margin-left: 15px;
   font-family: var(--serif);
   font-size: 24px;
-  font-weight: 400;
-  font-synthesis: none;
-  -webkit-text-stroke: 0.35px currentColor;
+  font-weight: 700;
+  font-synthesis: weight;
   letter-spacing: 0.02em;
   line-height: 1;
   color: var(--ink);
@@ -140,65 +125,9 @@
   white-space: nowrap;
 }
 
-/* ── 页眉右上角那幅装饰（茶碗 + 热气 + 远山 + 一枝叶 + 朱砂小印）─────────
- *
- * 图：public/assets/hero/wait-decor.png（380×175 / 37,252 字节，透明底）。
- * 来源与处理：gpt-image-2 出 1536×1024；四角估纸底色 #F3ECE0，按"与背景色差异"
- * 阈值扫描求墨迹范围 x0..1492 / y373..820——它横向铺满整幅，四周留不出 12% 余量，
- * 故改取手选窗口 源 x410..1500 / y345..847（1091×503，比例 2.169≈380:175），
- * 背景用 12 级 alpha 斜坡透明化、边缘反预乘。原图留在仓外 .tmp-img/raw/，不进 public。
- * 成品里 alpha>8 的墨迹落在 x0..376 / y14..165，即上边距 14px、右边距 3px
- * （左端远山淡到几乎看不见，是自然淡出，不是切边）。
- *
- * **落点照稿实测**（稿 wait-redesign-r1.png，1366×900）：
- *   页眉发丝线 y=67；装饰墨迹 x780..1270 / y100..245；卡片顶 y=263。
- *   稿里最右侧那枚朱砂小印离卡片右边界只 7px ⇒ 锚 right:0；
- *   成品墨迹右边距 3px，落在内容列右边界内约 4px，与稿的 7px 基本重合。
- *   图内墨迹上边距 14px ⇒ top = 100 − 14 = 86，
- *   墨迹因此落在 y100..251、盒子落在 y86..261，卡片顶在 y263 仍留 2px。
- *   注意：稿里这幅装饰**整幅都在页眉线之下**（它并不与页眉条交叠），
- *   所以 top 取 86 而不是让图片盒去跨过 y=67 那条线。
- *
- * 为什么必须绝对定位：五个骨架量（.wait-head 高 67、.wait-facts y263/高244、
- * .wait-detail y525/高46、.wait-stream y589/高196）一个都不许动。
- * .wait-head 本就是 position:relative，把 <img> 挂进去，abspos 子元素不是 flex item，
- * 因此不占位、不推挤、不改变 .wait-head 的高度——装饰只能是浮层。
- * 它伸出 .wait-head 下边界 194px，但 .wait-head 没有 overflow 裁剪，正常可见；
- * 而且底边 261 远在首屏 900 之内，body.scrollHeight 不变。
- *
- * 窄窗：right:0 时它永不越过内容列右边界，横向滚动条的唯一来源因此被掐掉；
- * 极窄时它会向左压到品牌字上，所以 760px 以下干脆不画——装饰给内容让位。 */
-.wait-decor {
-  position: absolute;
-  top: 86px;
-  right: 0;
-  width: 380px;
-  height: auto;
-  /* 压在文字之下：同一层里 z-index:0/auto 的定位元素会盖住**非定位**的行内文字，
-     所以页眉两侧文字在下面那条规则里显式抬到 1。 */
-  z-index: 0;
-  pointer-events: none;
-  user-select: none;
-}
-
-/* 把装饰**可能压到的所有文字**抬到它之上。position:relative 不参与 flex 排布，
-   也不改任何盒的位置，所以对几何是零位移的（骨架量与页眉左侧品牌区逐字不变）。
-   收 .wait-req / .wait-step 是因为装饰盒与工位行的**盒**确有相交——
-   当下那一段是 flex 行的空白右段（内容止于 x=515.5），但工位文案一变长就会真的碰上，
-   与其那时再补，不如一次把"装饰永远在文字之下"这条写死。 */
-.wait-head-l,
-.wait-head-tag,
-.wait-req,
-.wait-step {
-  position: relative;
-  z-index: 1;
-}
-
-@media (max-width: 760px) {
-  .wait-decor {
-    display: none;
-  }
-}
+/* ── 页眉装饰已移除 ───────────────────────────────────────────────
+ * 旧版在页眉右侧贴了一幅茶碗+远山+枝叶的装饰图（wait-decor.png），
+ * 已移除——装饰从简。 */
 
 /* ── 大标题 ───────────────────────────────────────────────────────────
  *
@@ -220,9 +149,8 @@
   padding-left: 9px;
   font-family: var(--serif);
   font-size: clamp(30px, 4.6vw, 48px);
-  font-weight: 400;
-  font-synthesis: none;
-  -webkit-text-stroke: 0.5px currentColor;
+  font-weight: 700;
+  font-synthesis: weight;
   line-height: 1.22;
   letter-spacing: 0.01em;
 }

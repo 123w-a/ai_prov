@@ -116,14 +116,6 @@ export function AskComposer({
         <div className="ask-actions">
           {/* followup 档的提示语仍在动作行原位；starter 档它已在面板上方。 */}
           {isFollowup && <span className="ask-hint">{followHint}</span>}
-          {/* 面板左下的碗筷（2026-10-11：改为**从设计稿切片**的位图）。
-              此前的做法是在 JSX 里手绘 SVG 三部件（碗身/碗口/筷）再上色，
-              无论怎么调色都到不了稿的质感——稿那枚碗有碗口高光、碗身渐变、
-              筷子斜插与一整套柔影，手绘近似必然失真（用户 2026-10-11 判定
-              "碗跟设计差很多"）。现在直接切稿的像素（bowl.png，
-              scripts/assets/assets-build.cjs cut 产出，闸门 maskIoU 0.984），
-              色值也一并来自稿，符合 check-layers "色字面量只进 tokens.css"。 */}
-          {!isFollowup && <span className="ask-dish-art" aria-hidden="true" />}
           {/* 语音（2026-10-12）：在提交按钮**左边**——它是"另一种把话说进来"的方式，
               不是另一个主行动。不支持录音时 AskVoice 自己返回 null，这里不用判。 */}
           <AskVoice onTranscript={insert} />

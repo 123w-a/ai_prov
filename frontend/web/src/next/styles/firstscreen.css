@@ -46,31 +46,12 @@
   background: var(--surface);
   border: 1px solid var(--surface-line);
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-lift);
   /* 稿的卡内更舒展（2026-10-10 重对版：18/20 → 20/22，右栏三卡同调）。 */
   padding: 20px 22px;
 }
 
-/* 右栏卡片右上角的叶（2026-10-11 第二轮：用户「右侧三张小卡片的叶子没有严格
- * 像素级还原」）。此前三张卡共用一份手绘 --leaf-sprig、缩到 84×50 贴卡角——
- * 形状、尺寸、位置三样都对不上稿。现在换成从稿切的位图（card-leaf-2.png，
- * 48×44 稿 px → 42.7×39.1 CSS）。
- *
- * 位置按稿的锚点算，不靠观感：
- *   卡 2 的叶稿 bbox x1460..1500 / y351..395，卡 2 顶边 y339、右边框 x1504。
- *   ⇒ 叶右缘离卡右边框 4 稿 px（3.6 CSS）、叶顶离卡顶 12 稿 px（10.7 CSS）。
- * 三张卡的叶在稿里是同一母题的三个实例（各自切片 card-leaf-1/2/3 均为 47~48×43~44、
- * 墨迹分布同形），所以共用 card-leaf-2 这一张；另外两张留在 manifest 里备查。 */
-.fs-block:not(.is-key)::after {
-  content: '';
-  position: absolute;
-  top: 10.7px;
-  right: 3.6px;
-  width: 42.7px;
-  height: 39.1px;
-  background: url('../assets/hero/card-leaf-2.png') no-repeat right top / 100% 100%;
-  pointer-events: none;
-}
+/* 右栏卡片右上角不贴叶饰——装饰从简，卡片靠阴影与留白承担层次。 */
 
 /* B1 待确认（强度一）：唯一带强调的块——升格成更明确的卡片，
  * 保留原 accent 描边与 2px 竖线，底色改用 --accent-soft（暖调高亮面）。 */
@@ -79,22 +60,18 @@
   border: 1px solid var(--accent-line);
   border-left: 3px solid var(--accent);
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-lift);
   padding: var(--s2) 18px;
 }
 
-/* 区块标题：19px 衬线（视觉轮次 · quick_win 3）。**stroke 实验载体**——
- * SimSun 只有 400 一档，font-synthesis:none 又挡掉合成粗体，标题感靠
- * 「字号 19px + 0.35px 描边」拉出来。lave 裁定 experiment-only：
- * 放大截图若糊字/发灰 ⇒ 只回退 stroke（保留衬线 400 + font-synthesis:none），
- * **不换无衬线**（衬线是已冻结裁决）。 */
+/* 区块标题：19px 衬线粗体。Noto Serif SC 有真粗体档，直接用 font-weight:700；
+   没装该字体时靠 font-synthesis: weight 合成兜底（见 tokens.css 的说明）。 */
 .fs-title {
   margin: 0 0 10px;
   font-family: var(--serif);
   font-size: var(--fs-h2);
-  font-weight: 400;
-  font-synthesis: none;
-  -webkit-text-stroke: var(--stroke-h2);
+  font-weight: 700;
+  font-synthesis: weight;
   letter-spacing: 0.02em;
   color: var(--ink);
 }
@@ -158,19 +135,21 @@
   row-gap: 2px;
 }
 
-/* 头像圆：浅陶底 + accent 人形剪影（红线：人形图标，不是人脸）。 */
+/* 头像圆：纯色圆，不用 SVG 人形剪影——名字文字就在旁边，圆只需标记"这是一个人"。 */
 .fs-mrow::before {
   content: '';
   grid-area: av;
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: var(--accent-soft) var(--av-people) no-repeat center / 15px 15px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
 }
 
-/* 共同忌口行：同尺寸圆换警示圈（稿里这行的标记也是圈形）。 */
+/* 共同忌口行：换暖灰底，区分"共同"与"个人"。 */
 .fs-mrow.is-shared::before {
-  background-image: var(--av-alert);
+  background: var(--surface-2);
+  border-color: var(--line);
 }
 
 .fs-mname {
@@ -502,17 +481,11 @@
    文字两行内。列数收窄的影响在下面的两段断点里兜。 */
 .ask-examples {
   list-style: none;
-  /* 2026-10-10 第六轮：18 → 46px。行图（.tmp-p2a/rowmap.ps1）里稿的面板底发丝线
-     在 y528、「试试这样问：」文字带在 y581..598（隔 53px）；实拍面板底 ≈530、
-     标签原在 553（隔 23px）。按稿放到 46px 后标签落在 581 —— 与稿同一行。
-     2026-10-20：46 → 32。上面那两处（虚线占位、附近条）压下来之后，这一节的
-     46px 变成了整列最大的一档间距，比主卡之间的 24px 还松——节奏反了：
-     越靠下的辅助区块不该比主区块分到更大的空白。 */
-  margin: 32px 0 0;
+  margin: 24px 0 0;
   padding: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px 12px;
+  gap: 8px;
 }
 
 /* 标签独占一行：它是这一小节的标题，不是第五张卡。
@@ -528,30 +501,23 @@
 
 .ask-example {
   display: flex;
-  /* 设计稿：小物在卡内顶部居中、文字在下——纵向排列，居中。2026-10-10
-     重对版把尺度提到稿的档位：图标 17 → 34px，卡高 96 → 124px，文案居中
-     两行（原左对齐一行是旧版密度）。 */
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 6px;
   width: 100%;
-  min-height: 124px;
-  padding: 16px;
+  min-height: 72px;
+  padding: 10px 8px;
   text-align: center;
   font-family: var(--sans);
-  font-size: var(--fs-data);
-  line-height: 1.6;
+  font-size: var(--fs-note);
+  line-height: 1.5;
   color: var(--accent-ink);
-  /* 2026-10-20：底色 --accent-soft → --white，hover 才上米色。
-     四张 --accent-soft 实心卡在首屏是一整块暖色面积（4×200×160），
-     比上面那张主卡的视觉重量还高——"试试这样问"本该是辅助建议，
-     却成了整屏最亮的东西，还把陶色的「确认这几个人吃」压了下去。
-     改成白卡之后，整屏唯一的实心色块就是那枚主按钮。 */
   background: var(--white);
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius-card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   cursor: pointer;
+  transition: border-color 0.18s, background 0.18s;
 }
 
 .ask-example:hover {
@@ -559,19 +525,10 @@
   border-color: var(--accent);
 }
 
-/* 小物（2026-10-11：改用**从稿切片**的彩色位图，替换 17px 单色线稿）。
-   原来那一版是"取形状、不取颜色"（2026-09-28 语义色边界），但稿这四枚的色是
-   食物固有色（鱼=青、碗=陶、西兰花=绿、汤=黄），与状态圆点是两套语义；
-   逐像素切片把形状和颜色一起还原（maskIoU 0.944~0.995）。
-   盒子仍是 34px 见方、contain 居中：布局零变化，只有图变了。
-   切片尺寸见 assets/hero/manifest.json（icon-1 30.2×28.5 … icon-4 29.4×27.6）。 */
+/* 小物图标已移除（2026-12-07 精简）——34px 的彩色位图在 72px 矮卡里显得拥挤，
+   文字本身已经足够表达语义。 */
 .ask-example-art {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: contain;
+  display: none;
 }
 
 .ask-example-art.art-fish {
@@ -634,8 +591,7 @@
    同族的小花章**没有一起删**：稿在「试试这样问」这行右侧确实压了一枚
    （见下面 .ask-examples-label::after），那一枚留着。 */
 
-/* "试试这样问"标签：稿里是文字在左、横线拉到行尾、章压在线上偏中右。
-   label 本身是 grid-column: 1/-1 的整行——把线画在它自己的 ::after（flex:1）。 */
+/* "试试这样问"标签：一行文字 + 延伸到行尾的细线。不压花章——装饰从简。 */
 .ask-examples-label {
   display: flex;
   align-items: center;
@@ -646,12 +602,8 @@
   content: '';
   flex: 1;
   align-self: center;
-  height: 15px;
-  background-image: var(--leaf-seal),
-    linear-gradient(var(--line), var(--line));
-  background-size: 15px 15px, 100% 1px;
-  background-position: 58% center, left center;
-  background-repeat: no-repeat;
+  height: 1px;
+  background: var(--line);
 }
 
 /* 主区左下那一丛淡叶**已移走**（2026-10-11 第二轮）：它原来挂在这里，
@@ -967,5 +919,15 @@
   line-height: 1.7;
   color: var(--ink-faint);
   text-align: center;
+}
+
+/* 读失败注记（2026-12-07 精简）：不再是带标题的卡片，改成一条淡色注记——
+   后端重启时不该用一张大卡片抢走首屏注意力。 */
+.fs-block-readerr {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 8px 22px;
 }
 

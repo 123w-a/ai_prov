@@ -126,7 +126,8 @@
    所有选择器都带 :not(.is-followup)，结果页书写面一个字节不变。
 
    高度不动：面板高度 = 内容高度（纸高 clamp 吃空白的逻辑仍在 .ask-field 上），
-   面板**不** flex:1 撑满——设计稿里面板是紧凑一块，它下方的空白留在面板外。 */
+   面板**不** flex:1 撑满——设计稿里面板是紧凑一块，它下方的空白留在面板外。
+   叶饰已移除——装饰从简，面板靠底色与描边承担层次。 */
 .composer:not(.is-followup) .composer-panel {
   display: flex;
   flex-direction: column;
@@ -135,48 +136,7 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   padding: 16px 20px 14px;
-  /* 2026-10-11：overflow 从 hidden 改回 visible。原注释说"让伸出面板的枝根被
-     裁掉，只留探进来的那部分"——但**稿不是这样**：逐格墨迹图（assets-build.cjs
-     map 950 200 1170 400 6）显示这枝叶的墨迹落在稿 x992..1100 / y232..335，
-     而面板顶边在 y300 —— 枝叶**大半在面板外的纸面上**（y232..296），
-     只有下缘压在面板陶底上（y302..335）。裁掉伸出部分正好把稿里最显眼的
-     纸面那半枝削掉。 */
-  overflow: visible;
   position: relative;
-  /* 给 ::before 的 z-index:-1 一个本地层叠上下文：叶画在**面板底色之上、
-     面板内容之下**——稿的层次就是"陶底上压着叶影，叶不盖字"。 */
-  isolation: isolate;
-}
-
-/* 面板右上角那枝叶（2026-10-11：恢复，并改用**从稿切片**的位图）。
- *
- * 这条规则的历史要写清楚，因为上一轮是**基于错误测量把它删掉的**：
- *   第六轮的注释说"稿在主区 x840..1020/y100..330 的叶色像素 bbox 是 x844..974
- *   y132..330"，据此认为面板右上那枝是重复渲染、整条撤掉。但那次扫描用的
- *   判据是"亮度<175"，而稿在这一带最暗的墨是**标题文字**（「今晚这一顿，按两
- *   个人的身体来定。」实测 y130..172、横跨 x330..1040）——它整段落进滤色带，
- *   于是扫描量到的"叶"其实是字。真实位置见本文件上方 map 命令的输出：
- *   叶在 x992..1100 / y232..346，与标题带（y130..172）**不重叠**。
- *
- * 恢复后的做法不再手绘：切片资产 branch-right.png（100×113 稿 px →
- * 89×100.5 CSS px，源 window x975..1112/y228..346），闸门 maskIoU 0.913 /
- * 覆盖率差 1.2% / 直方 EMD 0.0000。切片保住了稿"同一枝上浅叶与深叶交错"的
- * 两色关系（用户 2026-10-11 明确点为差异点之一：叶子有明暗之分，不是一色）。
- *
- * 定位：稿的叶右端 x1096 = 面板右边框、叶顶 y239 在面板顶 y300 之上 61×S
- * ≈ 54.3 CSS px ⇒ right:0 / top:-54.3px（两者都按切片 manifest 的 designBbox
- * 起算，不是按印象里的墨迹边缘）。盒子即切片 bbox，所以 100%/100% 与 contain
- * 等价（不留黑边）。 */
-.composer:not(.is-followup) .composer-panel::before {
-  content: '';
-  position: absolute;
-  top: -54.3px;
-  right: 0;
-  width: 88.9px;
-  height: 100.5px;
-  background: url('../assets/hero/branch-right.png') no-repeat right top / 100% 100%;
-  z-index: -1;
-  pointer-events: none;
 }
 
 /* 面板外的提示语：紧贴面板上方，与面板同一段宽度。
@@ -269,26 +229,10 @@
   padding: 13px 46px;
 }
 
-/* 面板左下的碗筷（2026-10-11：改用**从设计稿切片**的位图，替换手绘 SVG）。
-   切片来源 frontend/web/scripts/assets/assets-build.cjs（cut 档），资产在
-   src/next/assets/hero/bowl.png，盒子 181×56 稿 px → 161×49.8 CSS px
-   （S=1366/1536=0.889323）。闸门：maskIoU 0.984 / 覆盖率差 0.3% / 直方 EMD 0.0000。
-   尺寸按切片 bbox 定，所以"碗在面板左下、底板伸向右侧、底部留柔影"这三段
-   关系与稿一致；不再靠手调 stroke-width 逼近。
-
-   2026-10-12：本件是操作行的**第二泄压口**（语音说明让尽之后才轮到它，故
-   flex-shrink 取 1，与 `.ask-voice` 的 1000 一起把让位排成两级），并改
-   `contain` 等比缩小——原来 `100% 100%` 在窄盒里会把碗**横向压扁**成怪比例。
-   bowl.png 内在 181×56、盒子 161×49.8，两者比值 3.2321 / 3.2329，所以满宽时
-   contain 的画幅与 100% 100% 只差 0.04px，1366 视觉不变。 */
+/* 碗筷装饰图已移除（2026-12-07 精简首屏）——它占据 161px 宽度，
+   在动作行里与语音/拍照/发送抢空间，是首屏视觉噪音的主要来源。 */
 .composer:not(.is-followup) .ask-dish-art {
-  flex: 0 1 auto;
-  align-self: center;
-  width: 161px;
-  height: 49.8px;
-  margin-right: auto;
-  background: url('../assets/hero/bowl.png') no-repeat left center / contain;
-  pointer-events: none;
+  display: none;
 }
 
 /* ── 语音按钮（2026-10-12）──────────────────────────────────────────────
@@ -321,7 +265,18 @@
 }
 
 /* 隐私边界：音频走后端转写，不是"完全本地"，所以界面上必须有这一句。
-   它是说明不是操作，压到注记档；宽度不够时省略号截断，绝不换行增高。 */
+   它是说明不是操作，压到注记档；宽度不够时省略号截断，绝不换行增高。
+
+   ⚠️ 2026-12-08 修正：12-07 曾把这句改成「hover / focus-within 才显示的 tooltip」，
+   理由是"它占 204px 把动作行挤得很满"。那是**合规降级**，已撤回：
+     · 触屏设备没有 hover —— 手机/平板上这句话**永远不出现**；
+     · 键盘用户不走 hover（focus-within 要 Tab 到麦克风上才触发）；
+     · 读屏器按无障碍树读，display:none 的元素不在树里。
+   而这句话的性质是**数据流向告知**（音频会上传后端转写），不是使用提示——
+   用户不该需要"知道去 hover"才能知道自己的录音会被上传。
+
+   空间问题的真实解法是同排那枚碗图：它已 `display:none`（见上方 .ask-dish-art），
+   让出 161px，动作行不再拥挤，所以常驻显示不需要再挤掉任何东西。 */
 .ask-voice-priv {
   flex: 0 1 auto;
   min-width: 0;
@@ -569,25 +524,24 @@
 .ask-nearby-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  /* 高度约书写面面板（245px）的四分之一：稿的这条是"扁横向入口"，
-     不是第二张卡片。 */
-  min-height: 60px;
-  padding: 12px 18px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
-  background: var(--entry-panel);
-  color: var(--ink);
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink-soft);
   font: inherit;
-  font-size: var(--fs-body);
+  font-size: var(--fs-note);
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.18s, background 0.18s;
+  transition: border-color 0.18s, color 0.18s;
 }
 
 .ask-nearby-bar:hover {
   border-color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .ask-nearby-bar:focus-visible {

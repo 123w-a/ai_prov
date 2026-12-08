@@ -683,40 +683,9 @@ export function ChatArea({
               </p>
             </div>
 
-            <div className="welcome-stamp" aria-hidden="true">
-              <span>AI</span>
-              <strong>膳食决策</strong>
-              <small>SAFE · SIMPLE · TRACEABLE</small>
-            </div>
-
-            <div className="capability-strip" aria-label="当前能力">
-              <div>
-                <Icon name="shield" />
-                <span>
-                  <strong>健康护栏</strong>
-                  慢病与忌口优先
-                </span>
-              </div>
-              <div>
-                <Icon name="book" />
-                <span>
-                  <strong>依据可溯源</strong>
-                  展示知识库命中
-                </span>
-              </div>
-              <div>
-                <Icon name="image" />
-                <span>
-                  <strong>图文都能问</strong>
-                  支持冰箱与食材图
-                </span>
-              </div>
-            </div>
-
             <div className="quick-prompts">
               <div className="quick-prompts-head">
-                <span>不知道怎么开口？</span>
-                <small>点一条继续编辑</small>
+                <span>不知道怎么开口？点一条继续</span>
               </div>
               <div className="quick-prompt-grid">
                 {QUICK_PROMPTS.map((prompt) => (
@@ -728,7 +697,6 @@ export function ChatArea({
                   >
                     <span>{prompt.tag}</span>
                     <p>{prompt.text}</p>
-                    <b aria-hidden="true">↗</b>
                   </button>
                 ))}
               </div>

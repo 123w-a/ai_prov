@@ -48,10 +48,9 @@
   padding-left: 16px;
   font-family: var(--serif);
   font-size: clamp(24px, 4vw, 32px);
-  font-weight: 400;
+  font-weight: 700;
   color: var(--ink);
   margin: 0 0 6px;
-  -webkit-text-stroke: var(--stroke-h2);
 }
 
 .pf-sub {
@@ -326,6 +325,31 @@
   color: var(--ink);
   line-height: 1.7;
   overflow-wrap: anywhere;
+}
+
+/* 本周饮食建议（借鉴 Health Butler）：陶土淡底药丸标签 + 注意事项正文。
+ * 只在成员有慢病/过敏原/医嘱限制时出现——空条件不画空块。 */
+.pf-advice {
+  margin-top: 14px;
+  padding: 10px 14px;
+  background: var(--accent-soft);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.pf-advice-h {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--accent-ink);
+  margin-bottom: 4px;
+}
+
+.pf-advice-body {
+  font-size: var(--fs-data, 13.5px);
+  line-height: 1.7;
+  color: var(--ink);
 }
 
 .pf-bare,

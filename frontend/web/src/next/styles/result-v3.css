@@ -158,7 +158,7 @@
   margin: 0;
   /* 设计稿的照片是圆角 + 柔和投影（用户已撤销"禁阴影/禁渐变"两条私设红线）。 */
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-lift);
   /* 2026-10-04：加一根 1px 描边，把它从"一张图"定格成"一张图版"。 */
   border: 1px solid var(--surface-line);
 }
@@ -279,24 +279,16 @@
 
 /* 全页最大的一号字。它是这一页的主语，其它一切都只是它的注脚。
  *
- * 2026-09-26 改：换衬线（设计稿的菜名是宋体），并用 -webkit-text-stroke 加粗。
- *
- * 为什么用 stroke 而不是 font-weight:800：Windows 上 SimSun 只有 400 一档，
- * 浏览器遇到 700/800 会做**合成粗体**——把同一套字形向右下偏移重绘一遍。
- * 它在非整数缩放下会发虚、边缘糊，且笔画交叠处变脏。stroke 是沿轮廓向外描一圈，
- * 不产生第二份字形，因此不依赖任何字重档位。
- *
- * font-synthesis:none 是前提条件：不关掉它，浏览器照样会对 400 做合成，stroke 就白加了。
- * 这条是用户 2026-09-26 明确要求试的，按 100%/125%/150% 三档缩放截图比对后再定去留；
- * 若发虚，退路是 400 字重 + 字号/颜色拉层级，数字与拉丁字母交给 Georgia。 */
+ * 衬线 + 真实粗体：Noto Serif SC / Source Han Serif SC 有 700 字重，
+ * 直接用 font-weight:700，不再需要 -webkit-text-stroke 模拟——
+ * 旧版的 stroke hack 在非整数缩放下发虚、笔画发毛。 */
 .dish-name {
   margin: 0 0 12px;
   font-family: var(--serif);
   font-size: 40px;
   line-height: 1.18;
-  font-weight: 400;
-  font-synthesis: none;
-  -webkit-text-stroke: 0.5px currentColor;
+  font-weight: 700;
+  font-synthesis: weight;
   letter-spacing: -0.005em;
   color: var(--ink);
   text-align: center;
