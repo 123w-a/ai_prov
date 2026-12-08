@@ -92,6 +92,16 @@ import './styles/profile-fridge.css'
    它之后。atmosphere.css 仍是最末层，故本片排在它前面。
    夹具台（fixture-main）不渲染周报房，不需要同步登记这一行。 */
 import './styles/weekly.css'
+/* 周排餐计划（2026-12-07 新增）。只定义 .wp-* 一族新类名，与前面所有片的选择器
+   都不相交，所以排在 weekly.css 之后、atmosphere.css 之前即可——不挪动既有层叠。
+
+   ⚠️ 2026-12-08 修复记录：这一族最初是**直接写在 weekly.css 里**的，而那次写入
+   把 weekly.css 原有的 93 个 `.wk-*` 类整段替换掉了——周报房的逐餐明细、成员卡片、
+   成员抽屉、达标率卡、超标清单全部失去样式，而 tsc / build / lint 一路绿灯
+   （CSS 缺失是类型系统看不见的东西）。现已按 HEAD 原样恢复 weekly.css，
+   `.wp-*` 迁到本片。**不要把这两族再合回同一个文件。**
+   夹具台（fixture-main）不渲染周报房，不需要同步登记这一行。 */
+import './styles/planner.css'
 import './styles/atmosphere.css'
 /* 历史会话（2026-10-19 新增）。只定义 .shell-session / .sr-* / .hs-* 三族新类名，
    与前面所有片的选择器不相交，登记末层（atmosphere 之后）不挪动已有层叠。

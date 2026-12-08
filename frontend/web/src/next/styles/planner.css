@@ -1,0 +1,232 @@
+/* ── 周排餐计划（2026-12-07 新增）──────────────────────────────────────────
+
+   来源：blocks/WeekPlanner.tsx（借鉴 Mealie 的拖拽式周历 + 购物清单自动汇总）。
+
+   为什么单独成片：**本片曾经直接覆盖了 weekly.css**，那是 2026-12-07 的一处
+   回归——weekly.css 原有的 `.wk-*` 一族（逐餐明细、成员卡片、成员抽屉、达标率卡、
+   超标清单，共 93 个类）是周报房的全部布局，被整段替换成 `.wp-*` 后，组件还在
+   用、样式已不存在：tsc / build / lint 全绿，而周报页退化成无样式裸 HTML
+   （CSS 缺失是类型系统看不见的东西）。
+
+   现已按原样恢复 weekly.css，本片只放 `.wp-*` 一族新类名，与前面所有片的选择器
+   都不相交，登记在 weekly.css 之后、atmosphere.css 之前——不挪动任何既有层叠。
+
+   夹具台（fixture-main）不渲染周报房，不需要同步登记这一行。 */
+
+/* ── 周排餐计划（借鉴 Mealie 拖拽周历 + 购物清单）──────────────────────────
+ * 七天 × 三餐网格 + 左侧可拖菜品 + 自动购物清单。
+ * 零依赖：HTML5 Drag and Drop API。 */
+.wp {
+  margin-top: var(--s3);
+  padding: var(--s3) var(--s2);
+  background: var(--surface);
+  border: 1px solid var(--surface-line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-paper);
+}
+
+.wp-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: var(--s2);
+}
+
+.wp-h {
+  margin: 0;
+  font-size: var(--fs-h2, 19px);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.wp-sub {
+  font-size: var(--fs-note, 12px);
+  color: var(--ink-faint);
+}
+
+.wp-clear {
+  margin-left: auto;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: var(--fs-note, 12px);
+  cursor: pointer;
+}
+.wp-clear:hover {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.wp-body {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: var(--s2);
+}
+
+/* 左侧可排菜品 */
+.wp-dishes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wp-dishes-h {
+  margin: 0 0 4px;
+  font-size: var(--fs-note, 12px);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--ink-faint);
+}
+
+.wp-empty {
+  font-size: var(--fs-note, 12px);
+  color: var(--ink-faint);
+  line-height: 1.6;
+}
+
+.wp-dish {
+  padding: 8px 12px;
+  background: var(--bg-raise);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: var(--fs-data, 13.5px);
+  color: var(--ink);
+  cursor: grab;
+  user-select: none;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.wp-dish:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.wp-dish:active {
+  cursor: grabbing;
+}
+
+/* 网格 */
+.wp-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wp-grid-row {
+  display: grid;
+  grid-template-columns: 48px repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.wp-grid-head span {
+  font-size: var(--fs-note, 12px);
+  font-weight: 700;
+  color: var(--ink-faint);
+  text-align: center;
+  padding: 4px 0;
+}
+
+.wp-grid-meal {
+  font-size: var(--fs-note, 12px);
+  font-weight: 600;
+  color: var(--ink-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wp-slot {
+  min-height: 44px;
+  padding: 4px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.wp-slot.is-over {
+  border-color: var(--accent);
+  border-style: solid;
+  background: var(--accent-soft);
+}
+
+.wp-slot-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 3px 6px;
+  background: var(--bg-raise);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 11.5px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.wp-slot-x {
+  border: 0;
+  background: none;
+  color: var(--ink-faint);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0;
+  line-height: 1;
+}
+.wp-slot-x:hover {
+  color: var(--bad);
+}
+
+/* 购物清单 */
+.wp-shopping {
+  margin-top: var(--s2);
+  padding-top: var(--s2);
+  border-top: 1px solid var(--line);
+}
+
+.wp-shopping-h {
+  margin: 0 0 8px;
+  font-size: var(--fs-data, 13.5px);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.wp-shopping-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wp-shopping-list li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 4px 10px;
+  background: var(--bg-raise);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-data, 13.5px);
+}
+
+.wp-shopping-name {
+  color: var(--ink);
+}
+
+.wp-shopping-count {
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 窄屏：左栏菜品列表收到网格上方 */
+@media (max-width: 720px) {
+  .wp-body {
+    grid-template-columns: 1fr;
+  }
+  .wp-grid-row {
+    grid-template-columns: 40px repeat(7, minmax(0, 1fr));
+  }
+}

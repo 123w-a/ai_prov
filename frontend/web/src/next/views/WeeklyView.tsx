@@ -32,6 +32,7 @@ import { WeekOverCard } from '../blocks/WeekOverCard.tsx'
 import { WeekRateCard } from '../blocks/WeekRateCard.tsx'
 import { WeekDishCard } from '../blocks/WeekDishCard.tsx'
 import { WeekGuardCard, WeekAdviceCard } from '../blocks/WeekTipCards.tsx'
+import { WeekPlanner } from '../blocks/WeekPlanner.tsx'
 
 export default function WeeklyView() {
   const { view, loading, error } = useWeeklyReport()
@@ -150,6 +151,10 @@ export default function WeeklyView() {
           <MemberWeekCards members={view.members} onOpen={setOpenMember} />
         </div>
       ) : null}
+
+      {/* 周排餐计划（借鉴 Mealie 拖拽周历）：把本周常做的菜拖到周几，
+          自动生成购物清单。放在成员区之后、页脚之前。 */}
+      <WeekPlanner dishes={view.dishes} />
 
       <p className="wk-foot-note">
         提示：达标依据每位成员的个性化营养目标；多位成员一起吃的餐，按共同要求判定达标。
