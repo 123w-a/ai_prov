@@ -101,6 +101,59 @@ export class ChatStreamError extends Error {
 }
 
 /**
+ * SSE 事件序列校验（借鉴 ChatKit 的事件归一化设计）。
+ *
+ * 后端 chat_route.py 的 event_generator 有明确时序契约：
+ *   working → token* → structuring → answer → image* → finish
+ *   reset 可随时插入（护栏打回重生成）
+ *
+ * 以下异常序列以前静默通过，现在 console.warn 出来——不阻断流，
+ * 但让"时序漂移"在开发期可见，而不是等用户看到重复正文才发现。
+ *
+ * ⚠️ 2026-12-08 修正：初版在 finish 分支里断言"没收到 answer 就是异常"。
+ * 那是错的——本文件第 22 行就写着「answer_kind === 'candidates' 时后端**刻意**不推
+ * answer」，候选清单轮（泛推荐）是**合法且最高频**的路径。初版会让每一轮候选清单
+ * 都刷一条警告，等于给正常流程挂了个假告警，久而久之没人再看得进去真告警。
+ * 该断言已删除：前端拿不到 answer_kind，无法把"候选轮"与"真的丢了 answer"
+ * 区分开，所以这里不做判断。
+ *
+ * 只留三个**有读点**的状态（sawStructuring / sawReset 只写不读，已删）。
+ */
+interface SeqValidator {
+  sawAnswer: boolean
+  sawFinish: boolean
+}
+
+const seqWarn = (msg: string) => {
+  // eslint-disable-next-line no-console
+  console.warn(`[chatStream] 事件序列异常: ${msg}`)
+}
+
+function checkSeq(v: SeqValidator, event: ChatStreamEvent): void {
+  switch (event.kind) {
+    case 'structuring':
+      if (v.sawAnswer) seqWarn('structuring 在 answer 之后到达——正常应先于 answer')
+      break
+    case 'answer':
+      if (v.sawFinish) seqWarn('answer 在 finish 之后到达——流已结束又收到新 answer')
+      v.sawAnswer = true
+      break
+    case 'finish':
+      // 不检查「有没有 answer」：候选轮按契约本就不推 answer（见上）。
+      v.sawFinish = true
+      break
+    case 'reset':
+      // reset 清空之前的序列状态——第二版正文从头开始
+      v.sawAnswer = false
+      v.sawFinish = false
+      break
+    case 'token':
+      if (v.sawAnswer) seqWarn('token 在 answer 之后到达——正文应在 answer 前流完')
+      break
+  }
+}
+
+/**
  * 消费一次 /api/chat。逐个 yield 事件，让调用方能边收边判断。
  * 抛出 ChatStreamError 表示这一轮失败（HTTP 非 2xx，或流里出现 error 事件）。
  */
@@ -152,6 +205,7 @@ export async function* streamChat(
   const reader = resp.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
+  const seq: SeqValidator = { sawAnswer: false, sawFinish: false }
 
   for (;;) {
     const { done, value } = await reader.read()
@@ -176,6 +230,7 @@ export async function* streamChat(
       const event = toEvent(envelope)
       if (event === null) continue
       if (event.kind === 'error') throw new ChatStreamError(event.message)
+      checkSeq(seq, event)
       yield event
     }
   }
