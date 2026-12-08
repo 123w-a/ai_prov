@@ -63,6 +63,16 @@ data/preferences.txt
 # IDE配置文件
 .idea/
 
+# 编辑器 / 安全扫描工具的本地配置与运行态产物（2026-12-08 补）
+# 起因：.arts/ .security/ .temp/ 三者一直以未跟踪身份挂在 git status 里，
+# 每次都要人工跳过，一次 git add -A 就会整批入库。
+#   .arts/      —— CodeArts 的 settings.json（实测内容为 `{}` 空壳，机器相关）
+#   .security/  —— 安全扫描的 scan-config.json（扫描超时等本地设置）
+#   .temp/      —— background-registry 日志 + checkpoint.db/-shm/-wal（运行态，可重建）
+.arts/
+.security/
+.temp/
+
 # 运行时会话数据（用户对话历史，含隐私，不入库）
 sessions/
 
