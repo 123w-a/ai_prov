@@ -16,13 +16,30 @@ tmp，不会污染前端可见的会话列表与菜品资产库。
 
 from __future__ import annotations
 
+import atexit
 import importlib.abc
+import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
 
 
-_ROOT = Path(tempfile.mkdtemp(prefix="xiaoshan-tests-"))
+# 落点由 tests/__init__.py 统一挑好并写进 CHEF_TEST_TMP_BASE（受限环境下
+# tempfile 会回落到 cwd，在项目根堆 xiaoshan-tests-* 空壳，详见那边的注释）。
+# 单独 import 本模块时没有这个变量，退回 tempfile 默认行为，不改变原有语义。
+_TMP_BASE = os.environ.get("CHEF_TEST_TMP_BASE")
+_ROOT = (
+    Path(tempfile.mkdtemp(prefix="xiaoshan-tests-", dir=_TMP_BASE))
+    if _TMP_BASE
+    else Path(tempfile.mkdtemp(prefix="xiaoshan-tests-"))
+)
+
+
+@atexit.register
+def _cleanup() -> None:
+    """退出时删掉本次的临时目录；有句柄没关掉时静默跳过，留着也不污染项目根。"""
+    shutil.rmtree(_ROOT, ignore_errors=True)
 
 
 def _build_targets() -> dict[str, dict[str, object]]:
