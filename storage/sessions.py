@@ -46,9 +46,39 @@ SESSIONS_DIR = PROJECT_SESSIONS_DIR
 # 写文件用锁，避免 FastAPI 多线程并发读写同一个 JSON 把内容写坏
 _lock = threading.Lock()
 
+# 会话 ID 白名单：只允许字母/数字/下划线/连字符。
+#
+# 为什么必须校验：sid 直接来自 HTTP 请求（`/sessions/{sid}`、`/chat` 的
+# session_id），而本模块把它拼进 `SESSIONS_DIR / f"{sid}.json"`。不校验时
+# `sid = "..\\..\\evil"` 会解析到 sessions 目录之外的任意 .json ——
+# 实测可创建、覆写、读取、删除目录外文件（Windows 下 `\` 无需 URL 编码即可
+# 通过 Starlette 的路径参数匹配）。这是一条真实的路径穿越。
+#
+# 为什么用字符白名单而不是 `^user_[0-9a-f]{10}$`：create_session 生成的确实是
+# 这个形状，但历史会话与测试里还存在 `s-allergens`、`session-1`、`user_1`、
+# `user_abc-fo1697000000` 等变体，严格格式会误伤它们。而路径穿越所需的一切
+# 字符（`.` `/` `\` `:` `%`、控制字符、空格）都不在白名单里，因此白名单已足够。
+_SID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+class InvalidSessionId(ValueError):
+    """会话 ID 含路径分隔符等不安全字符，拒绝拼进文件系统路径。"""
+
+
+def validate_sid(sid) -> str:
+    """校验并返回合法 sid；非法时抛 InvalidSessionId。
+
+    写入/读取/删除最终都经过 ``_session_file``，那里也做同样的校验——本函数
+    供路由层在入口处提前拦下，避免非法 sid 走到 SSE 流内部才炸。
+    """
+    text = str(sid or "")
+    if not _SID_RE.match(text):
+        raise InvalidSessionId(f"非法的会话 ID：{text[:40]!r}")
+    return text
+
 
 def _session_file(sid):
-    return SESSIONS_DIR / f"{sid}.json"
+    return SESSIONS_DIR / f"{validate_sid(sid)}.json"
 
 
 def _safe_unlink(path):

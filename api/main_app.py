@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi import Request
-from storage.sessions import init_db
+from storage.sessions import init_db, InvalidSessionId
 import os
 import threading
 import logging
@@ -18,14 +18,25 @@ configure_logging()
 app = FastAPI(title="小膳管家")#创键fastapi对象
 
 # 跨域：前端（React 5173 / 本地调试）调用 /api/* 需要放行；同源页面无需跨域也兼容
+# 端口以 README 的 5178 为准，同时保留 5173 / 3000 兼容旧环境。
+# 需要临时放行其他来源时设 CHEF_CORS_ORIGINS（逗号分隔），不必改代码。
+_CORS_ORIGINS_DEFAULT = [
+    "http://localhost:5178",
+    "http://127.0.0.1:5178",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+]
+_CORS_ORIGINS = [
+    origin.strip()
+    for origin in (os.getenv("CHEF_CORS_ORIGINS") or "").split(",")
+    if origin.strip()
+] or _CORS_ORIGINS_DEFAULT
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
+    allow_origins=_CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -143,6 +154,33 @@ from services.image_retry_queue import start_retry_daemon
 
 start_retry_daemon()
 
+
+
+@app.exception_handler(InvalidSessionId)
+async def invalid_session_id_handler(request: Request, exc: InvalidSessionId):
+    """非法会话 ID 一律 400，不落到 500。
+
+    `storage.sessions.validate_sid` 是路径穿越的最后一道防线（sid 会被拼进
+    文件路径）。这里把它的异常翻成明确 400，避免客户端把「参数非法」误判成
+    服务故障而反复重试。
+    """
+    request_id = getattr(request.state, "request_id", None) or uuid.uuid4().hex[:12]
+    logging.getLogger("api.bad_request").warning(
+        "request_id=%s path=%s 非法会话 ID：%s",
+        request_id,
+        request.url.path,
+        exc,
+    )
+    return JSONResponse(
+        status_code=400,
+        content={
+            "code": 400,
+            "messages": "会话 ID 不合法",
+            "data": None,
+            "request_id": request_id,
+        },
+        headers={"X-Request-ID": request_id},
+    )
 
 
 @app.exception_handler(Exception)

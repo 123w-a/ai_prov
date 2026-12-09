@@ -2,6 +2,7 @@
 # 当前只保留流式分支（SSE 打字机 + 整包卡片 JSON），非流式分支已删除。
 from fastapi import APIRouter, File, Form, UploadFile, HTTPException
 from fastapi.responses import StreamingResponse
+import asyncio
 import json  # 把 token / structuring / answer / finish 打包成 SSE 事件
 import logging
 import os
@@ -58,7 +59,7 @@ from agent_tools import find_recipe_image
 from infrastructure.model_name import is_provider_failure
 from infrastructure.upload_guard import validate_image_upload
 from services.image_notes import build_image_note
-from storage.sessions import append_message
+from storage.sessions import validate_sid, append_message
 import time
 from datetime import datetime
 import re
@@ -78,6 +79,14 @@ _CANCELLED_IMAGE_TTL_S = 6 * 60 * 60
 _MAX_CANCELLED_IMAGE_KEYS = 5000
 _SEARCH_IMAGE_CACHE_TTL = 60 * 60 * 6
 _AI_IMAGE_CACHE_TTL = 60 * 60 * 24 * 7
+# 失败（image_url 为空）的负缓存只保留 60 秒。
+#
+# 为什么需要负缓存：搜图/生图单次几十秒，同一道菜在短时间内被反复请求时，
+# 不缓存会让外部接口和额度瞬间被打爆。
+# 为什么不能沿用 7 天：失败是**瞬态**事实（网络抖动、图源临时不可用），
+# 用成功结果的 TTL 把它钉住，等于一次抖动让这道菜整整一周都出不了图。
+# 60 秒足够躲过并发重试，又能在下一次真实请求时重新尝试。
+_IMAGE_FAILURE_CACHE_TTL = 60.0
 _MAX_RECIPE_IMAGE_CACHE_ENTRIES = 500
 _ACTIVE_TURN_RECORDS: dict[str, tuple[int, float]] = {}
 _ACTIVE_TURN_RECORDS_LOCK = threading.Lock()
@@ -276,9 +285,16 @@ def _prune_turn_records_locked(now: float | None = None) -> None:
             _ACTIVE_TURN_RECORDS.pop(key, None)
 
 
+def _recipe_image_cache_ttl(url, allow_ai_fallback: bool) -> float:
+    """缓存条目有效期：成功用长 TTL，失败用 60 秒负缓存。"""
+    if not url:
+        return _IMAGE_FAILURE_CACHE_TTL
+    return _AI_IMAGE_CACHE_TTL if allow_ai_fallback else _SEARCH_IMAGE_CACHE_TTL
+
+
 def _prune_recipe_image_cache_locked(now: float) -> None:
-    for key, (_, _, cached_at) in list(_RECIPE_IMAGE_CACHE.items()):
-        ttl = _AI_IMAGE_CACHE_TTL if key[1] else _SEARCH_IMAGE_CACHE_TTL
+    for key, (url, _, cached_at) in list(_RECIPE_IMAGE_CACHE.items()):
+        ttl = _recipe_image_cache_ttl(url, key[1])
         if now - cached_at >= ttl:
             _RECIPE_IMAGE_CACHE.pop(key, None)
     if len(_RECIPE_IMAGE_CACHE) > _MAX_RECIPE_IMAGE_CACHE_ENTRIES:
@@ -495,14 +511,16 @@ def _find_recipe_image_cached(recipe_name: str, allow_ai_fallback: bool, refresh
     refresh=True（换图）：读侧写侧两层缓存全绕开，只走重新生成——本缓存的
     7 天 TTL、dish_image_cache.json 的「命中秒出」、以及搜图对同一菜名的确定性，
     三条都会原样返回原来那张，用户点了「换一张图」却什么都没变。
-    成功才写回缓存（失败不写：别把一次失败钉成一段时间内的事实）。
+
+    失败结果会写成 **60 秒负缓存**（见 `_IMAGE_FAILURE_CACHE_TTL`）：既挡住
+    并发重试把外部额度打爆，又不会把一次网络抖动钉成一周内「这道菜没有图」。
+    成功结果按正常 TTL（搜图 6 小时 / AI 生图 7 天）缓存。
     """
     name = str(recipe_name or "").strip()
     if not name:
         return None, "none"
     key = (name.lower(), bool(allow_ai_fallback))
     now = time.time()
-    ttl = _AI_IMAGE_CACHE_TTL if allow_ai_fallback else _SEARCH_IMAGE_CACHE_TTL
     if refresh:
         from services.image_gen import generate_dish_image
         image_url = generate_dish_image(name, skip_cache=True)
@@ -515,7 +533,7 @@ def _find_recipe_image_cached(recipe_name: str, allow_ai_fallback: bool, refresh
     with _RECIPE_IMAGE_CACHE_LOCK:
         _prune_recipe_image_cache_locked(now)
         cached = _RECIPE_IMAGE_CACHE.get(key)
-        if cached and now - cached[2] < ttl:
+        if cached and now - cached[2] < _recipe_image_cache_ttl(cached[0], key[1]):
             return cached[0], cached[1]
     image_url, source = find_recipe_image(name, allow_ai_fallback=allow_ai_fallback)
     with _RECIPE_IMAGE_CACHE_LOCK:
@@ -564,11 +582,10 @@ def _prefetch_candidate_images(names) -> None:
                     image_url, _source = _find_recipe_image_cached(
                         dish_name, allow_ai_fallback=True
                     )
-                # _find_recipe_image_cached 在失败时也会写缓存（其 docstring 声称
-                # 「成功才写回」，实现并非如此）。预热若把这次失败留在缓存里，这道
-                # 菜就会在整个 TTL 内被判成「没有图」，用户反而更久看不到图——所以
-                # 预热自己撤销失败条目，让选定轮照原路重试一次。最坏情况只是退回
-                # 改造前的行为，绝不会比改造前更差。
+                # 失败结果在缓存里是 60 秒负缓存（_IMAGE_FAILURE_CACHE_TTL）。
+                # 预热遇到失败时顺手清掉它，让用户在候选清单上停留的时间
+                # （通常几十秒）就能触发选定轮重试一次，而不必空等负缓存过期。
+                # 不清也无妨：最坏就是选定轮沿用这 60 秒的失败结论。
                 if not image_url:
                     with _RECIPE_IMAGE_CACHE_LOCK:
                         _RECIPE_IMAGE_CACHE.pop((dish_name.lower(), True), None)
@@ -1028,7 +1045,11 @@ async def _handle_image(image: UploadFile | None, image_url: str | None):
         file_bytes, real_mime = await validate_image_upload(image, ALLOWED_MIME)
         save_img_name = image.filename
         save_img_type = real_mime
-        save_img_url = image_bytes_to_oss_url(file_bytes, real_mime)
+        # 压缩（Pillow CPU 密集 100~200ms）+ OSS 网络上传都是同步阻塞，
+        # 必须在 async def 里丢线程池，否则整个事件循环被卡住。
+        save_img_url = await asyncio.to_thread(
+            image_bytes_to_oss_url, file_bytes, real_mime
+        )
     return save_img_name, save_img_type, save_img_url
 
 
@@ -1057,6 +1078,7 @@ async def cancel_image_decision(
     turn_id: str | None = Form(None),
     keep_text: bool = Form(False),
 ):
+    validate_sid(session_id)
     _cancel_image_for_turn(session_id, turn_id, keep_text=keep_text)
     record_id = _get_turn_record(session_id, turn_id)
     if record_id is not None:
@@ -1134,6 +1156,9 @@ async def chat(
     - SSE 逐事件推：正文 token -> 打字机；'structuring' -> 卡片占位动画；'answer' -> 整包 ChefAnswer JSON 渲染卡片
     - 全程走同一张 LangGraph + structure_answer 结构化节点
     """
+    # sid 会被拼进 sessions/{sid}.json，非法值必须在开流之前就拒绝：
+    # 一旦进入 StreamingResponse 的生成器再抛，响应头已发出，400 变不回去。
+    validate_sid(session_id)
     if not message.strip() and image is None and not image_url:
         raise HTTPException(status_code=400, detail="请至少输入文字、上传图片或提供图片 URL")
 

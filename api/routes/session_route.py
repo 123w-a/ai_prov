@@ -1,4 +1,5 @@
 # session_route.py：只负责"会话管理"CRUD（新建 / 列表 / 删除 / 清空 / 删单条）+ 回答满意度反馈
+import asyncio
 import json
 from datetime import datetime, timedelta
 
@@ -190,9 +191,18 @@ async def api_append_message(
     image: UploadFile | None = File(None),
 ):
     # 备用：前端手动补一条消息入库（常规流程由 chat_image 自动调用 append_message）
+    #
+    # 这两步都是同步阻塞：compress_image_to_webp 是 CPU 密集（Pillow method=4，
+    # 1024 图约 100~200ms），OSS put_object 是网络往返；append_message 还要拿
+    # 全模块写锁。直接在 async def 里调用会卡住整个事件循环，期间所有并发请求
+    # （包括正在输出的 SSE 心跳）一起停摆。丢线程池执行，语义不变。
     image_url = None
     if image is not None:
         file_bytes, real_mime = await validate_image_upload(image)
-        image_url = image_bytes_to_oss_url(file_bytes, real_mime)
-    append_message(sid, user_text, answer, time, image_name, image_type, image_url)
+        image_url = await asyncio.to_thread(
+            image_bytes_to_oss_url, file_bytes, real_mime
+        )
+    await asyncio.to_thread(
+        append_message, sid, user_text, answer, time, image_name, image_type, image_url
+    )
     return {"ok": True, "msg": "消息入库成功"}
